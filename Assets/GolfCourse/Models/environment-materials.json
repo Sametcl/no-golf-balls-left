@@ -1,0 +1,576 @@
+{
+  "materials": [
+    {
+      "name": "1_tree",
+      "color": [
+        1,
+        1,
+        1
+      ],
+      "roughness": 0.9577051401138306,
+      "vertexColor": false,
+      "texture": "Assets/GolfCourse/Textures/Source_1_tree.png"
+    },
+    {
+      "name": "2_tree",
+      "color": [
+        1,
+        1,
+        1
+      ],
+      "roughness": 0.9577051401138306,
+      "vertexColor": false,
+      "texture": "Assets/GolfCourse/Textures/Source_2_tree.png"
+    },
+    {
+      "name": "6_tree",
+      "color": [
+        1,
+        1,
+        1
+      ],
+      "roughness": 0.9577051401138306,
+      "vertexColor": false,
+      "texture": "Assets/GolfCourse/Textures/Source_6_tree.png"
+    },
+    {
+      "name": "7_tree",
+      "color": [
+        1,
+        1,
+        1
+      ],
+      "roughness": 0.9577051401138306,
+      "vertexColor": false,
+      "texture": "Assets/GolfCourse/Textures/Source_7_tree.png"
+    },
+    {
+      "name": "8_tree",
+      "color": [
+        1,
+        1,
+        1
+      ],
+      "roughness": 0.9577051401138306,
+      "vertexColor": false,
+      "texture": "Assets/GolfCourse/Textures/Source_8_tree.png"
+    },
+    {
+      "name": "9_tree",
+      "color": [
+        1,
+        1,
+        1
+      ],
+      "roughness": 0.9577051401138306,
+      "vertexColor": false,
+      "texture": "Assets/GolfCourse/Textures/Source_9_tree.png"
+    },
+    {
+      "name": "Backdrop_Grass_0",
+      "color": [
+        0.4431372552234721,
+        0.5725490184276975,
+        0.24705882630121417
+      ],
+      "roughness": 0.8500000238418579,
+      "vertexColor": false,
+      "texture": ""
+    },
+    {
+      "name": "Backdrop_Grass_1",
+      "color": [
+        0.48627450606506534,
+        0.6078431397075864,
+        0.29411764418974057
+      ],
+      "roughness": 0.8500000238418579,
+      "vertexColor": false,
+      "texture": ""
+    },
+    {
+      "name": "Backdrop_Massif_0_0",
+      "color": [
+        0.43529411647071276,
+        0.5372548974272265,
+        0.4431372552234721
+      ],
+      "roughness": 0.8500000238418579,
+      "vertexColor": false,
+      "texture": ""
+    },
+    {
+      "name": "Backdrop_Massif_0_1",
+      "color": [
+        0.5568627525499812,
+        0.6313725394171017,
+        0.5450980397374134
+      ],
+      "roughness": 0.8500000238418579,
+      "vertexColor": false,
+      "texture": ""
+    },
+    {
+      "name": "Backdrop_Massif_0_2",
+      "color": [
+        0.7058823603655913,
+        0.7529411642575716,
+        0.7058823603655913
+      ],
+      "roughness": 0.8500000238418579,
+      "vertexColor": false,
+      "texture": ""
+    },
+    {
+      "name": "Backdrop_Massif_1_0",
+      "color": [
+        0.5058823548119645,
+        0.6039215727688644,
+        0.6392156906560604
+      ],
+      "roughness": 0.8500000238418579,
+      "vertexColor": false,
+      "texture": ""
+    },
+    {
+      "name": "Backdrop_Massif_1_1",
+      "color": [
+        0.6117646941864742,
+        0.6901960856231945,
+        0.7176470509751106
+      ],
+      "roughness": 0.8500000238418579,
+      "vertexColor": false,
+      "texture": ""
+    },
+    {
+      "name": "Backdrop_Massif_1_2",
+      "color": [
+        0.8196078269239165,
+        0.8666666642027389,
+        0.8784313591521541
+      ],
+      "roughness": 0.8500000238418579,
+      "vertexColor": false,
+      "texture": ""
+    },
+    {
+      "name": "Backdrop_Massif_2_0",
+      "color": [
+        0.6156862845381498,
+        0.7058823603655913,
+        0.7490195976216635
+      ],
+      "roughness": 0.8500000238418579,
+      "vertexColor": false,
+      "texture": ""
+    },
+    {
+      "name": "Backdrop_Massif_2_1",
+      "color": [
+        0.6862745072771398,
+        0.7490195976216635,
+        0.7921568674553525
+      ],
+      "roughness": 0.8500000238418579,
+      "vertexColor": false,
+      "texture": ""
+    },
+    {
+      "name": "Backdrop_Massif_2_2",
+      "color": [
+        0.8627450837784943,
+        0.8980392225556004,
+        0.9098039118112334
+      ],
+      "roughness": 0.8500000238418579,
+      "vertexColor": false,
+      "texture": ""
+    },
+    {
+      "name": "Backdrop_Valley_Haze",
+      "color": [
+        0.5019607851929684,
+        0.6117646941864742,
+        0.5411764657272118
+      ],
+      "roughness": 0.8500000238418579,
+      "vertexColor": false,
+      "texture": ""
+    },
+    {
+      "name": "Bunker_Sand",
+      "color": [
+        0.9137254917039592,
+        0.7686274688548268,
+        0.5450980397374134
+      ],
+      "roughness": 0.9599999785423279,
+      "vertexColor": false,
+      "texture": ""
+    },
+    {
+      "name": "Bunker_Sand_Light",
+      "color": [
+        0.9450980405985859,
+        0.8235294174511804,
+        0.6156862845381498
+      ],
+      "roughness": 0.9599999785423279,
+      "vertexColor": false,
+      "texture": ""
+    },
+    {
+      "name": "Bunker_Sand_Shade",
+      "color": [
+        0.8666666642027389,
+        0.7176470509751106,
+        0.49803921510516985
+      ],
+      "roughness": 0.9599999785423279,
+      "vertexColor": false,
+      "texture": ""
+    },
+    {
+      "name": "Collar",
+      "color": [
+        0.5137254911601954,
+        0.6509803985837963,
+        0.21960784637517866
+      ],
+      "roughness": 0.9599999785423279,
+      "vertexColor": false,
+      "texture": ""
+    },
+    {
+      "name": "Cup_Inside",
+      "color": [
+        0.14509803877478403,
+        0.19999999868206275,
+        0.14901960944706816
+      ],
+      "roughness": 0.9599999785423279,
+      "vertexColor": false,
+      "texture": ""
+    },
+    {
+      "name": "Earth_Edge",
+      "color": [
+        0.4627451046217797,
+        0.39215686351127116,
+        0.25098038810391454
+      ],
+      "roughness": 0.9599999785423279,
+      "vertexColor": false,
+      "texture": ""
+    },
+    {
+      "name": "Earth_Edge_Light",
+      "color": [
+        0.5333333281307044,
+        0.4627451046217797,
+        0.29803922179860404
+      ],
+      "roughness": 0.9599999785423279,
+      "vertexColor": false,
+      "texture": ""
+    },
+    {
+      "name": "Env_Awning_Coral",
+      "color": [
+        0.7843137324748333,
+        0.30588235574643513,
+        0.21960784637517866
+      ],
+      "roughness": 0.8500000238418579,
+      "vertexColor": false,
+      "texture": ""
+    },
+    {
+      "name": "Env_Awning_Cream",
+      "color": [
+        0.9999999999999999,
+        0.9411764599667072,
+        0.7803921704164768
+      ],
+      "roughness": 0.8500000238418579,
+      "vertexColor": false,
+      "texture": ""
+    },
+    {
+      "name": "Env_Foundation_Stone",
+      "color": [
+        0.5686274466962614,
+        0.5921568646460975,
+        0.5372548974272265
+      ],
+      "roughness": 0.8500000238418579,
+      "vertexColor": false,
+      "texture": ""
+    },
+    {
+      "name": "Env_Lantern_Warm",
+      "color": [
+        0.9999999999999999,
+        0.8274509776128216,
+        0.47843138080133835
+      ],
+      "roughness": 0.5,
+      "vertexColor": false,
+      "texture": ""
+    },
+    {
+      "name": "Env_Path_Gravel",
+      "color": [
+        0.7764705915666622,
+        0.6784313683298966,
+        0.48627450606506534
+      ],
+      "roughness": 0.8500000238418579,
+      "vertexColor": false,
+      "texture": ""
+    },
+    {
+      "name": "Env_Planks_Light",
+      "color": [
+        0.7960784172519764,
+        0.5960784331303468,
+        0.3647058808810406
+      ],
+      "roughness": 0.8500000238418579,
+      "vertexColor": false,
+      "texture": ""
+    },
+    {
+      "name": "Env_River_Bed_Gravel",
+      "color": [
+        0.38823529553517194,
+        0.36862744917344764,
+        0.30196079126071335
+      ],
+      "roughness": 0.8500000238418579,
+      "vertexColor": false,
+      "texture": ""
+    },
+    {
+      "name": "Env_Roof_Slate",
+      "color": [
+        0.29803922179860404,
+        0.3647058808810406,
+        0.3960784288835877
+      ],
+      "roughness": 0.8500000238418579,
+      "vertexColor": false,
+      "texture": ""
+    },
+    {
+      "name": "Env_Roof_Slate_Light",
+      "color": [
+        0.34901960363193113,
+        0.41568627553697823,
+        0.4392156799536093
+      ],
+      "roughness": 0.8500000238418579,
+      "vertexColor": false,
+      "texture": ""
+    },
+    {
+      "name": "Env_Siding_Cedar",
+      "color": [
+        0.6627450888283748,
+        0.3960784288835877,
+        0.2078431350468649
+      ],
+      "roughness": 0.8500000238418579,
+      "vertexColor": false,
+      "texture": ""
+    },
+    {
+      "name": "Env_Sign_Gold",
+      "color": [
+        0.9647058860779302,
+        0.8039215665838408,
+        0.39215686351127116
+      ],
+      "roughness": 0.44999998807907104,
+      "vertexColor": false,
+      "texture": ""
+    },
+    {
+      "name": "Env_Timber_Dark",
+      "color": [
+        0.38823529553517194,
+        0.2588235307544349,
+        0.17647059007901564
+      ],
+      "roughness": 0.8500000238418579,
+      "vertexColor": false,
+      "texture": ""
+    },
+    {
+      "name": "Env_Timber_Golden",
+      "color": [
+        0.7725490078869277,
+        0.5411764657272118,
+        0.2705882322929475
+      ],
+      "roughness": 0.8500000238418579,
+      "vertexColor": false,
+      "texture": ""
+    },
+    {
+      "name": "Env_Timber_Honey",
+      "color": [
+        0.6549019571615996,
+        0.41568627553697823,
+        0.19607842914210472
+      ],
+      "roughness": 0.8500000238418579,
+      "vertexColor": false,
+      "texture": ""
+    },
+    {
+      "name": "Env_Water_Interior",
+      "color": [
+        0.14117646889981897,
+        0.4666666610951076,
+        0.5294117662438377
+      ],
+      "roughness": 0.8500000238418579,
+      "vertexColor": false,
+      "texture": ""
+    },
+    {
+      "name": "Env_Water_Turquoise",
+      "color": [
+        0.188235296286246,
+        0.623529419466394,
+        0.7529411642575716
+      ],
+      "roughness": 0.20000000298023224,
+      "vertexColor": false,
+      "texture": ""
+    },
+    {
+      "name": "Env_Window_Teal",
+      "color": [
+        0.2627450996116114,
+        0.5529411756436519,
+        0.6196078352869221
+      ],
+      "roughness": 0.2199999988079071,
+      "vertexColor": false,
+      "texture": ""
+    },
+    {
+      "name": "Fairway_Dark",
+      "color": [
+        0.5490196119891921,
+        0.6862745072771398,
+        0.25098038810391454
+      ],
+      "roughness": 0.9599999785423279,
+      "vertexColor": false,
+      "texture": ""
+    },
+    {
+      "name": "Fairway_Light",
+      "color": [
+        0.5999999947550138,
+        0.7372549125291734,
+        0.2823529375806644
+      ],
+      "roughness": 0.9599999785423279,
+      "vertexColor": false,
+      "texture": ""
+    },
+    {
+      "name": "Green_Dark",
+      "color": [
+        0.6901960856231945,
+        0.7960784172519764,
+        0.29803922179860404
+      ],
+      "roughness": 0.9599999785423279,
+      "vertexColor": false,
+      "texture": ""
+    },
+    {
+      "name": "Green_Light",
+      "color": [
+        0.7294117703237838,
+        0.8313725651203636,
+        0.3372549076749593
+      ],
+      "roughness": 0.9599999785423279,
+      "vertexColor": false,
+      "texture": ""
+    },
+    {
+      "name": "Nature__face_colors",
+      "color": [
+        1,
+        1,
+        1
+      ],
+      "roughness": 0.949999988079071,
+      "vertexColor": true,
+      "texture": ""
+    },
+    {
+      "name": "Rock_1",
+      "color": [
+        1,
+        1,
+        1
+      ],
+      "roughness": 0.9577051401138306,
+      "vertexColor": false,
+      "texture": "Assets/GolfCourse/Textures/Source_Rock_1.png"
+    },
+    {
+      "name": "Rough_Fern",
+      "color": [
+        0.43137255198332003,
+        0.5921568646460975,
+        0.2078431350468649
+      ],
+      "roughness": 0.9599999785423279,
+      "vertexColor": false,
+      "texture": ""
+    },
+    {
+      "name": "Rough_Lime",
+      "color": [
+        0.4588235381021685,
+        0.6196078352869221,
+        0.22745098242306322
+      ],
+      "roughness": 0.9599999785423279,
+      "vertexColor": false,
+      "texture": ""
+    },
+    {
+      "name": "Rough_Meadow",
+      "color": [
+        0.4470588181072997,
+        0.6117646941864742,
+        0.21960784637517866
+      ],
+      "roughness": 0.9599999785423279,
+      "vertexColor": false,
+      "texture": ""
+    },
+    {
+      "name": "Rough_Sunlit",
+      "color": [
+        0.4745098086737521,
+        0.6313725394171017,
+        0.23529411386590443
+      ],
+      "roughness": 0.9599999785423279,
+      "vertexColor": false,
+      "texture": ""
+    }
+  ]
+}
