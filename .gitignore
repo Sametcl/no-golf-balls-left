@@ -75,3 +75,22 @@ crashlytics-build.properties
 # OS files
 .DS_Store
 Thumbs.db
+
+# Local environment files and signing credentials
+.env
+.env.*
+*.env
+*.keystore
+*.jks
+*.p12
+*.pfx
+*.pem
+*.key
+*.mobileprovision
+*.keystore.meta
+*.jks.meta
+*.p12.meta
+*.pfx.meta
+*.pem.meta
+*.key.meta
+*.mobileprovision.meta

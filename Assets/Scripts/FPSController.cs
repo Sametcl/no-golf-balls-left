@@ -1,0 +1,1303 @@
+using System.Collections.Generic;
+using UnityEngine;
+using UnityEngine.InputSystem;
+using UnityEngine.Rendering;
+
+namespace GolfPrototype
+{
+    [RequireComponent(typeof(CharacterController))]
+    public class FPSController : MonoBehaviour
+    {
+        [Header("Movement")]
+        public float walkSpeed = 3.2f;       // Realistic brisk walk (~11.5 km/h, matches Walk stride cleanly)
+        public float sprintSpeed = 6.0f;     // Energetic sprint (~21.6 km/h, realistically slower than Golf Cart!)
+        public float jumpHeight = 1.65f;
+        public float gravity = -20f;
+
+        [Header("Water Buoyancy, Swimming & Diving")]
+        public Collider waterSurfaceCollider;
+        public float swimSpeed = 2.8f;
+        public float swimSprintSpeed = 4.4f;
+        public float diveVerticalSpeed = 3.4f;
+        public float ascendVerticalSpeed = 3.8f;
+        public float floatSubmergeDepth = 0.88f;
+        public float buoyancyStrength = 14f;
+        public float waterExitJumpSpeed = 8.5f;
+
+        [Header("Camera & FPS/TPS")]
+        public Transform cameraPivot;
+        public Camera playerCamera;
+        public GameObject characterVisual;
+        public Animator characterAnimator;
+        public bool isThirdPerson = true;
+        public Vector3 fpsCamOffset = new Vector3(0f, 1.55f, 0f);
+        public Vector3 tpsCamOffset = new Vector3(0f, 0.50f, -4.4f);
+        public float cameraTransitionSpeed = 10f;
+
+        [Header("Mouse Look")]
+        public float mouseSensitivity = 0.14f;
+        public float minPitch = -75f;
+        public float maxPitch = 82f;
+
+        [Header("Head Bob (FPS Only)")]
+        public float bobSpeed = 9f;
+        public float bobAmount = 0.04f;
+
+        private CharacterController cc;
+        private Vector3 startPos;
+        private float verticalVelocity;
+        private float pitch = 10f;
+        private float bobTimer;
+        private bool cursorLocked = true;
+        private float currentTpsDistance = 0f;
+        private float smoothedSafeDist = 4.4f;
+        private float smoothedPivotY = 0f;
+        private bool pivotYInitialized = false;
+        private bool isInWater = false;
+        private bool wasInWater = false;
+        private bool uiOpen = false;
+        private bool isDriving = false;
+        private float animSpeedParam = 0f;
+        private float animMoveXParam = 0f;
+        private float animMoveZParam = 0f;
+        private bool hasDirectionalAnimator = false;
+        private bool hasSwimAnimator = false;
+        private bool animatorParamsChecked = false;
+
+        // True Full-Body First-Person (FPS) head/body visibility & adaptive camera state
+        private readonly List<Renderer> headRenderers = new List<Renderer>();
+        private readonly List<Renderer> bodyRenderers = new List<Renderer>();
+        private bool renderersCached = false;
+        private Vector3 visualBaseLocalPos = new Vector3(0f, -0.02f, 0f);
+        private Vector3 smoothedFpsLocalPivot = new Vector3(0f, 1.46f, 0.12f);
+        private bool fpsPivotInitialized = false;
+
+        // Anti-stutter slope grounding & jump state
+        private float airborneTime = 0f;
+        private bool isJumping = false;
+        private bool isExitingWaterJump = false;
+
+        // Procedural swimming & 3D diving pose state
+        private float swimPhase = 0f;
+        private float swimHorizBlend = 0f;
+        private float swimInputX = 0f;
+        private float swimInputZ = 0f;
+        private float swimVerticalPitch = 0f;
+        private bool swimSprintActive = false;
+        private bool isDivingUnderwater = false;
+        private bool swimBonesCached = false;
+        private GUIStyle swimHudStyle;
+        private Transform bHips, bSpine, bHead;
+        private Transform bUpperLegL, bLowerLegL, bUpperLegR, bLowerLegR;
+        private Transform bUpperArmL, bLowerArmL, bUpperArmR, bLowerArmR;
+        private Quaternion rHips, rSpine, rHead;
+        private Quaternion rUpperLegL, rLowerLegL, rUpperLegR, rLowerLegR;
+        private Quaternion rUpperArmL, rLowerArmL, rUpperArmR, rLowerArmR;
+
+        private float baseWalkSpeed;
+        private float baseSprintSpeed;
+        private float baseJumpHeight;
+        private float baseSwimSpeed;
+        private float baseSwimSprintSpeed;
+
+        public void SetUiOpen(bool open)
+        {
+            uiOpen = open;
+            SetCursorLock(!open);
+        }
+
+        public bool IsDriving => isDriving;
+
+        /// <summary>
+        /// Safely teleports the CharacterController player to a verified in-bounds point,
+        /// resetting vertical velocity, swimming state, and camera pivot damping without sticking.
+        /// </summary>
+        public void TeleportToSafePosition(Vector3 targetPos, Quaternion? targetRot = null)
+        {
+            if (isDriving) return;
+
+            if (wasInWater)
+            {
+                ExitSwimMode();
+            }
+
+            if (cc != null) cc.enabled = false;
+            transform.position = targetPos;
+            if (targetRot.HasValue)
+            {
+                Vector3 e = targetRot.Value.eulerAngles;
+                transform.rotation = Quaternion.Euler(0f, e.y, 0f);
+            }
+
+            verticalVelocity = 0f;
+            isJumping = false;
+            isExitingWaterJump = false;
+            airborneTime = 0f;
+            isInWater = false;
+            pivotYInitialized = false;
+
+            if (cc != null) cc.enabled = true;
+            Physics.SyncTransforms();
+        }
+
+        public void SetDrivingMode(bool driving)
+        {
+            isDriving = driving;
+            if (cc != null) cc.enabled = !driving;
+
+            animSpeedParam = 0f;
+            verticalVelocity = 0f;
+            airborneTime = 0f;
+            isJumping = false;
+            isExitingWaterJump = false;
+
+            if (wasInWater)
+            {
+                ExitSwimMode();
+            }
+
+            if (driving)
+            {
+                if (characterVisual != null)
+                {
+                    characterVisual.SetActive(true);
+                    characterVisual.transform.localPosition = visualBaseLocalPos;
+                    SetHeadShadowOnlyMode(false);
+                }
+                if (characterAnimator != null)
+                {
+                    EnsureAnimatorCapabilities();
+                    animMoveXParam = 0f;
+                    animMoveZParam = 0f;
+                    if (hasDirectionalAnimator)
+                    {
+                        characterAnimator.SetFloat("MoveX", 0f);
+                        characterAnimator.SetFloat("MoveZ", 0f);
+                    }
+                    if (hasSwimAnimator)
+                    {
+                        characterAnimator.SetBool("IsSwimming", false);
+                    }
+                    characterAnimator.SetFloat("Speed", 0f);
+                    characterAnimator.SetBool("IsGrounded", true);
+                    characterAnimator.Play(hasDirectionalAnimator ? "Locomotion" : "Idle", 0, 0f);
+                    characterAnimator.Update(0f);
+                    characterAnimator.enabled = false;
+                }
+            }
+            else
+            {
+                if (characterAnimator != null)
+                {
+                    EnsureAnimatorCapabilities();
+                    characterAnimator.enabled = true;
+                    animMoveXParam = 0f;
+                    animMoveZParam = 0f;
+                    if (hasDirectionalAnimator)
+                    {
+                        characterAnimator.SetFloat("MoveX", 0f);
+                        characterAnimator.SetFloat("MoveZ", 0f);
+                    }
+                    if (hasSwimAnimator)
+                    {
+                        characterAnimator.SetBool("IsSwimming", false);
+                    }
+                    characterAnimator.SetFloat("Speed", 0f);
+                    characterAnimator.SetBool("IsGrounded", true);
+                    characterAnimator.Play(hasDirectionalAnimator ? "Locomotion" : "Idle", 0, 0f);
+                    characterAnimator.Update(0f);
+                }
+                if (playerCamera != null && cameraPivot != null)
+                {
+                    playerCamera.transform.SetParent(cameraPivot, false);
+                    playerCamera.transform.localPosition = Vector3.zero;
+                    playerCamera.transform.localRotation = Quaternion.identity;
+                }
+                pivotYInitialized = false;
+                ApplyViewModeVisuals();
+            }
+        }
+
+        public void ApplyMovementUpgrades(float speedMult, float jumpMult, float swimMult)
+        {
+            if (baseWalkSpeed <= 0f)
+            {
+                baseWalkSpeed = walkSpeed;
+                baseSprintSpeed = sprintSpeed;
+                baseJumpHeight = jumpHeight;
+                baseSwimSpeed = swimSpeed;
+                baseSwimSprintSpeed = swimSprintSpeed;
+            }
+            walkSpeed = baseWalkSpeed * speedMult;
+            sprintSpeed = baseSprintSpeed * speedMult;
+            jumpHeight = baseJumpHeight * jumpMult;
+            swimSpeed = baseSwimSpeed * swimMult;
+            swimSprintSpeed = baseSwimSprintSpeed * swimMult;
+        }
+
+        private void Awake()
+        {
+            cc = GetComponent<CharacterController>();
+            startPos = transform.position;
+            Physics.IgnoreLayerCollision(gameObject.layer, 4, true);
+            int boundaryLayer = LayerMask.NameToLayer("Boundary");
+            if (boundaryLayer >= 0)
+            {
+                Physics.IgnoreLayerCollision(gameObject.layer, boundaryLayer, false);
+            }
+
+            if (playerCamera == null)
+            {
+                playerCamera = GetComponentInChildren<Camera>();
+            }
+            if (cameraPivot == null && playerCamera != null)
+            {
+                cameraPivot = playerCamera.transform.parent;
+            }
+            if (characterAnimator == null && characterVisual != null)
+            {
+                characterAnimator = characterVisual.GetComponentInChildren<Animator>();
+            }
+        }
+
+        private void Start()
+        {
+            SetCursorLock(true);
+            CacheCharacterRenderersAndBones();
+            ApplyViewModeVisuals();
+
+            if (waterSurfaceCollider == null)
+            {
+                var waterObj = GameObject.Find("River_Water_Surface");
+                if (waterObj != null) waterSurfaceCollider = waterObj.GetComponent<Collider>();
+            }
+
+            Debug.Log("Karakter aktif! WASD: Yürü | Shift: Koş | Space: Zıpla / Yukarı Yüz | Ctrl/C: Suya Dal | V: FPS/TPS | E: Mağaza / Golf Arabası");
+        }
+
+        private void Update()
+        {
+            if (isDriving)
+            {
+                return;
+            }
+
+            if (uiOpen)
+            {
+                UpdateCharacterAnimation(0f, 0f, 0f, !isInWater, isInWater);
+                return;
+            }
+
+            HandleCursorAndModeToggle();
+            if (cursorLocked)
+            {
+                HandleLook();
+            }
+            HandleMovement();
+
+            if (transform.position.y < -12f)
+            {
+                cc.enabled = false;
+                transform.position = startPos;
+                verticalVelocity = 0f;
+                pivotYInitialized = false;
+                cc.enabled = true;
+            }
+        }
+
+        private void LateUpdate()
+        {
+            if (isDriving) return;
+
+            if (isInWater && swimBonesCached)
+            {
+                if (hasSwimAnimator && characterAnimator != null && characterAnimator.isActiveAndEnabled)
+                {
+                    // Blender Swim_* clips drive full body & limbs via SwimLocomotion 2D BlendTree;
+                    // apply ONLY subtle additive 3D dive/ascend pitch when actively diving/surfacing!
+                    if (bHips != null && Mathf.Abs(swimVerticalPitch) > 0.25f)
+                    {
+                        float backAtten = 1f - Mathf.Clamp01(-swimInputZ) * 0.65f;
+                        bHips.rotation = Quaternion.AngleAxis(swimVerticalPitch * backAtten, transform.right) * bHips.rotation;
+                    }
+                }
+                else
+                {
+                    ApplyProceduralSwimPose();
+                }
+            }
+            else if (!isThirdPerson && !isInWater && swimBonesCached && animSpeedParam > 0.08f)
+            {
+                // Subtle natural athletic forearm lift ONLY in FPS while walking on land so white golf gloves
+                // enter the lower view edges organically (zero effect in TPS!)
+                float walkCarry = Mathf.Clamp01(animSpeedParam * 1.4f) * (1f - Mathf.Clamp01((animSpeedParam - 0.65f) / 0.35f) * 0.55f);
+                if (walkCarry > 0.02f)
+                {
+                    float liftDeg = -16f * walkCarry;
+                    if (bLowerArmL != null) bLowerArmL.rotation = Quaternion.AngleAxis(liftDeg, transform.right) * bLowerArmL.rotation;
+                    if (bLowerArmR != null) bLowerArmR.rotation = Quaternion.AngleAxis(liftDeg, transform.right) * bLowerArmR.rotation;
+                }
+            }
+
+            UpdateCameraPosition();
+        }
+
+        private void HandleCursorAndModeToggle()
+        {
+            var kb = Keyboard.current;
+            var mouse = Mouse.current;
+
+            if (kb != null)
+            {
+                if (kb.escapeKey.wasPressedThisFrame)
+                {
+                    SetCursorLock(false);
+                }
+
+                if (kb.vKey.wasPressedThisFrame || kb.tabKey.wasPressedThisFrame)
+                {
+                    isThirdPerson = !isThirdPerson;
+                    ApplyViewModeVisuals();
+                    Debug.Log(isThirdPerson ? "Kamera Modu: TPS (Üçüncü Şahıs)" : "Kamera Modu: FPS (Birinci Şahıs)");
+                }
+            }
+
+            if (!cursorLocked && mouse != null && mouse.leftButton.wasPressedThisFrame)
+            {
+                SetCursorLock(true);
+            }
+        }
+
+        private void CacheCharacterRenderersAndBones()
+        {
+            if (characterVisual == null) return;
+            if (!renderersCached)
+            {
+                visualBaseLocalPos = characterVisual.transform.localPosition;
+                headRenderers.Clear();
+                bodyRenderers.Clear();
+                foreach (var r in characterVisual.GetComponentsInChildren<Renderer>(true))
+                {
+                    if (r.name.IndexOf("Head", System.StringComparison.OrdinalIgnoreCase) >= 0)
+                        headRenderers.Add(r);
+                    else
+                        bodyRenderers.Add(r);
+                }
+                renderersCached = true;
+            }
+            if (!swimBonesCached)
+            {
+                CacheSwimBones();
+            }
+        }
+
+        public void SetHeadHiddenForFirstPerson(bool hideHead)
+        {
+            CacheCharacterRenderersAndBones();
+            if (headRenderers.Count > 0)
+            {
+                SetHeadShadowOnlyMode(hideHead);
+            }
+        }
+
+        private void SetHeadShadowOnlyMode(bool shadowsOnly)
+        {
+            ShadowCastingMode mode = shadowsOnly ? ShadowCastingMode.ShadowsOnly : ShadowCastingMode.On;
+            for (int i = 0; i < headRenderers.Count; i++)
+            {
+                if (headRenderers[i] != null) headRenderers[i].shadowCastingMode = mode;
+            }
+            for (int i = 0; i < bodyRenderers.Count; i++)
+            {
+                if (bodyRenderers[i] != null) bodyRenderers[i].shadowCastingMode = ShadowCastingMode.On;
+            }
+        }
+
+        private void ApplyViewModeVisuals()
+        {
+            CacheCharacterRenderersAndBones();
+
+            float targetDist = isThirdPerson ? Mathf.Abs(tpsCamOffset.z) : 0f;
+            currentTpsDistance = targetDist;
+            smoothedSafeDist = targetDist;
+            pivotYInitialized = false;
+            fpsPivotInitialized = false;
+
+            if (isThirdPerson)
+            {
+                pitch = Mathf.Clamp(pitch, -35f, 65f);
+                if (cameraPivot != null) cameraPivot.localRotation = Quaternion.Euler(pitch, 0f, 0f);
+            }
+
+            if (characterVisual != null)
+            {
+                if (headRenderers.Count > 0)
+                {
+                    // True Full-Body FPS: keep entire body + hands + legs visible; set ONLY HeadMesh to ShadowsOnly!
+                    characterVisual.SetActive(true);
+                    SetHeadShadowOnlyMode(!isThirdPerson);
+                }
+                else
+                {
+                    // Fallback if character mesh isn't split into HeadMesh/BodyMesh
+                    characterVisual.SetActive(isThirdPerson);
+                }
+
+                // Snap visual offset cleanly on the exact same frame as the camera cut (zero headless transition!)
+                if (isThirdPerson)
+                {
+                    characterVisual.transform.localPosition = visualBaseLocalPos;
+                    animatorParamsChecked = false;
+                }
+                else if (headRenderers.Count > 0)
+                {
+                    Vector3 fpsVisPos = visualBaseLocalPos;
+                    float lookDown01 = Mathf.Clamp01((pitch - 22f) / 52f);
+                    fpsVisPos.z = visualBaseLocalPos.z - (isInWater ? 0.12f : Mathf.Lerp(0.13f, 0.25f, lookDown01));
+                    characterVisual.transform.localPosition = fpsVisPos;
+                }
+            }
+            if (playerCamera != null)
+            {
+                playerCamera.nearClipPlane = isThirdPerson ? 0.12f : 0.05f;
+            }
+
+            // Cut camera immediately on the same frame so camera NEVER zooms into a headless neck!
+            UpdateCameraPosition();
+        }
+
+        private void SetCursorLock(bool locked)
+        {
+            cursorLocked = locked;
+            Cursor.lockState = locked ? CursorLockMode.Locked : CursorLockMode.None;
+            Cursor.visible = !locked;
+        }
+
+        private void HandleLook()
+        {
+            var mouse = Mouse.current;
+            if (mouse == null || cameraPivot == null) return;
+
+            Vector2 delta = mouse.delta.ReadValue();
+            transform.Rotate(Vector3.up, delta.x * mouseSensitivity);
+
+            float minP = isThirdPerson ? -35f : minPitch;
+            float maxP = isThirdPerson ? 65f : maxPitch;
+            pitch = Mathf.Clamp(pitch - delta.y * mouseSensitivity, minP, maxP);
+            cameraPivot.localRotation = Quaternion.Euler(pitch, 0f, 0f);
+        }
+
+        private void HandleMovement()
+        {
+            float dt = Time.deltaTime;
+            var kb = Keyboard.current;
+            float moveX = 0f;
+            float moveZ = 0f;
+            bool sprint = false;
+            bool jumpPressed = false;
+            bool ascendHeld = false;
+            bool diveHeld = false;
+
+            if (kb != null)
+            {
+                if (kb.dKey.isPressed || kb.rightArrowKey.isPressed) moveX += 1f;
+                if (kb.aKey.isPressed || kb.leftArrowKey.isPressed) moveX -= 1f;
+                if (kb.wKey.isPressed || kb.upArrowKey.isPressed) moveZ += 1f;
+                if (kb.sKey.isPressed || kb.downArrowKey.isPressed) moveZ -= 1f;
+                sprint = kb.leftShiftKey.isPressed;
+                jumpPressed = kb.spaceKey.wasPressedThisFrame;
+                ascendHeld = kb.spaceKey.isPressed;
+                diveHeld = kb.leftCtrlKey.isPressed || kb.rightCtrlKey.isPressed || kb.cKey.isPressed;
+            }
+
+            Vector3 moveDir = transform.right * moveX + transform.forward * moveZ;
+            if (moveDir.sqrMagnitude > 1f) moveDir.Normalize();
+            bool hasMoveInput = moveDir.sqrMagnitude > 0.01f;
+
+            // Check water surface directly above/below player (38m ray range supports full deep underwater diving!)
+            isInWater = false;
+            float waterSurfaceY = 0f;
+            if (waterSurfaceCollider != null)
+            {
+                Ray waterRay = new Ray(new Vector3(transform.position.x, transform.position.y + 25f, transform.position.z), Vector3.down);
+                if (waterSurfaceCollider.Raycast(waterRay, out RaycastHit wHit, 38f))
+                {
+                    waterSurfaceY = wHit.point.y;
+                    // While intentionally leaping out onto a bank, let upward motion clear the waterline cleanly
+                    if (isExitingWaterJump && verticalVelocity > 0.5f)
+                    {
+                        isInWater = false;
+                    }
+                    else
+                    {
+                        // Hysteresis prevents gentle wave/buoyancy bob from flickering out of swim mode
+                        float enterThreshold = wasInWater ? 0.30f : 0.48f;
+                        if (transform.position.y < waterSurfaceY - enterThreshold)
+                        {
+                            isInWater = true;
+                            isExitingWaterJump = false;
+                        }
+                    }
+                }
+            }
+
+            // Transition smoothly into / out of procedural Swimming mode (stops land Running animation in water!)
+            if (isInWater && !wasInWater)
+            {
+                EnterSwimMode();
+            }
+            else if (!isInWater && wasInWater)
+            {
+                bool exitingAirborne = isExitingWaterJump || isJumping || !cc.isGrounded;
+                ExitSwimMode(exitingAirborne);
+            }
+
+            float speed;
+            if (isInWater)
+            {
+                isJumping = false;
+                airborneTime = 0f;
+                speed = sprint ? swimSprintSpeed : swimSpeed;
+                swimSprintActive = sprint;
+
+                float submergeDepth = waterSurfaceY - transform.position.y;
+                float surfaceFloatY = waterSurfaceY - floatSubmergeDepth;
+
+                // Support both explicit Dive (Ctrl / C) AND 3D look-directed diving when swimming forward looking downward!
+                float lookVerticalInput = 0f;
+                if (moveZ > 0.1f)
+                {
+                    // Positive pitch looks DOWN in FPSController; negative pitch looks UP
+                    if (pitch > 20f)
+                    {
+                        lookVerticalInput = -Mathf.Clamp01((pitch - 20f) / 38f);
+                    }
+                    else if (pitch < -14f && submergeDepth > floatSubmergeDepth + 0.12f)
+                    {
+                        lookVerticalInput = Mathf.Clamp01((-pitch - 14f) / 34f);
+                    }
+                }
+
+                bool activelyDiving = diveHeld || lookVerticalInput < -0.05f;
+                bool nearSurface = submergeDepth <= floatSubmergeDepth + 0.28f;
+                bool launchedBankExit = false;
+
+                if (activelyDiving)
+                {
+                    isDivingUnderwater = true;
+                }
+                else if (nearSurface && !diveHeld)
+                {
+                    isDivingUnderwater = false;
+                }
+
+                float targetVertVel = 0f;
+                float swimEffort = hasMoveInput ? 1f : 0f;
+
+                if (diveHeld)
+                {
+                    targetVertVel = -(sprint ? diveVerticalSpeed * 1.25f : diveVerticalSpeed);
+                    swimEffort = 1f;
+                }
+                else if (ascendHeld)
+                {
+                    if (nearSurface && jumpPressed && IsNearClimbableBank(waterSurfaceY, moveDir))
+                    {
+                        // Crisp shore-exit jump ONLY when near a bank/rock/shallow edge -> stays in Jump pose, NEVER Walk!
+                        verticalVelocity = waterExitJumpSpeed;
+                        isJumping = true;
+                        isExitingWaterJump = true;
+                        airborneTime = 0.30f;
+                        isDivingUnderwater = false;
+                        launchedBankExit = true;
+                    }
+                    else
+                    {
+                        // In deep open water, Space smoothly ascends / treads at surface without popping into land walking!
+                        targetVertVel = sprint ? ascendVerticalSpeed * 1.2f : ascendVerticalSpeed;
+                        if (transform.position.y >= surfaceFloatY + 0.04f)
+                        {
+                            targetVertVel = Mathf.Min(targetVertVel, (surfaceFloatY - transform.position.y) * 8f);
+                        }
+                        swimEffort = 1f;
+                    }
+                }
+                else if (Mathf.Abs(lookVerticalInput) > 0.05f)
+                {
+                    targetVertVel = lookVerticalInput * (sprint ? diveVerticalSpeed * 1.15f : diveVerticalSpeed);
+                    swimEffort = 1f;
+                }
+                else if (isDivingUnderwater && submergeDepth > floatSubmergeDepth + 0.30f)
+                {
+                    // Neutral underwater buoyancy while exploring below the surface (stays cleanly submerged!)
+                    targetVertVel = 0f;
+                }
+                else
+                {
+                    // Gentle surface floating bob when near the top of the river
+                    float targetFloatY = surfaceFloatY + Mathf.Sin(Time.time * 2.3f) * 0.05f;
+                    targetVertVel = (targetFloatY - transform.position.y) * buoyancyStrength;
+                }
+
+                if (!launchedBankExit)
+                {
+                    verticalVelocity = Mathf.Lerp(verticalVelocity, targetVertVel, 1f - Mathf.Exp(-7f * dt));
+                    // Clamp upward velocity at the surface when NOT performing a bank-exit jump so character never pops out in mid-river!
+                    if (transform.position.y + verticalVelocity * dt > surfaceFloatY + 0.06f)
+                    {
+                        verticalVelocity = Mathf.Min(verticalVelocity, (surfaceFloatY - transform.position.y) * 9f);
+                    }
+                }
+
+                Vector2 localSwimIn = new Vector2(moveX, moveZ);
+                if (localSwimIn.sqrMagnitude > 1f) localSwimIn.Normalize();
+                float dirSmooth = 1f - Mathf.Exp(-7.5f * dt);
+                swimInputX = Mathf.Lerp(swimInputX, localSwimIn.x, dirSmooth);
+                swimInputZ = Mathf.Lerp(swimInputZ, localSwimIn.y, dirSmooth);
+
+                swimHorizBlend = Mathf.Lerp(swimHorizBlend, swimEffort, 1f - Mathf.Exp(-6f * dt));
+                float desiredBodyPitch = Mathf.Clamp(-verticalVelocity * 8.5f, -34f, 34f);
+                swimVerticalPitch = Mathf.Lerp(swimVerticalPitch, desiredBodyPitch, 1f - Mathf.Exp(-6f * dt));
+                float strokeRate = swimEffort > 0.2f ? (sprint ? 7.2f : 5.4f) : 2.8f;
+                swimPhase += dt * strokeRate;
+            }
+            else
+            {
+                speed = sprint ? sprintSpeed : walkSpeed;
+                bool nearGround = CheckNearGround();
+
+                if (cc.isGrounded)
+                {
+                    isJumping = false;
+                    isExitingWaterJump = false;
+                    airborneTime = 0f;
+                    // Strong downward slope-stick force keeps CharacterController glued smoothly on downhill hills!
+                    if (verticalVelocity < 0f) verticalVelocity = -7.5f;
+                    if (jumpPressed)
+                    {
+                        verticalVelocity = Mathf.Sqrt(jumpHeight * -2f * gravity);
+                        isJumping = true;
+                    }
+                }
+                else
+                {
+                    if (!isJumping && nearGround && verticalVelocity <= 0f)
+                    {
+                        // Running downhill over a low-poly ridge -> keep grounded smoothly instead of micro-hopping!
+                        airborneTime = 0f;
+                        verticalVelocity = Mathf.Min(verticalVelocity, -7.5f);
+                        if (jumpPressed)
+                        {
+                            verticalVelocity = Mathf.Sqrt(jumpHeight * -2f * gravity);
+                            isJumping = true;
+                        }
+                    }
+                    else
+                    {
+                        airborneTime += dt;
+                    }
+                }
+                verticalVelocity += gravity * dt;
+            }
+
+            Vector3 finalVelocity = moveDir * speed;
+            finalVelocity.y = verticalVelocity;
+            cc.Move(finalVelocity * dt);
+            BoundaryResetZone.ClampControllerInsideFence(transform, cc, 0f);
+
+            // Drive unified Blender 2D Directional Animator (both Land Walk/Run 4-way AND Water Slow/Fast 4-way!)
+            Vector2 localMoveInput = new Vector2(moveX, moveZ);
+            if (localMoveInput.sqrMagnitude > 1f) localMoveInput.Normalize();
+            float speedTier = hasMoveInput ? (sprint ? 2.0f : 1.0f) : 0f;
+
+            if (isInWater)
+            {
+                if (hasSwimAnimator)
+                {
+                    float targetAnimSpeed = hasMoveInput ? (sprint ? 1.0f : 0.5f) : 0f;
+                    UpdateCharacterAnimation(localMoveInput.x * speedTier, localMoveInput.y * speedTier, targetAnimSpeed, false, true);
+                }
+            }
+            else
+            {
+                // Debounce IsGrounded (0.22s grace unless explicitly jumped or leaping out of water) so Walk/Run NEVER stutters on slopes
+                // AND jumping out of water NEVER flashes into land Walk/Idle while airborne!
+                float targetAnimSpeed = hasMoveInput ? (sprint ? 1.0f : 0.5f) : 0f;
+                bool animGrounded = !isJumping && !isExitingWaterJump && (cc.isGrounded || airborneTime < 0.22f);
+                UpdateCharacterAnimation(localMoveInput.x * speedTier, localMoveInput.y * speedTier, targetAnimSpeed, animGrounded, false);
+            }
+
+            // Subtle walking head-bob only in FPS on land
+            if (!isThirdPerson && !isInWater && cc.isGrounded && hasMoveInput)
+            {
+                bobTimer += dt * (sprint ? bobSpeed * 1.35f : bobSpeed);
+            }
+            else
+            {
+                bobTimer = 0f;
+            }
+        }
+
+        private bool CheckNearGround()
+        {
+            Vector3 origin = transform.position + Vector3.up * 0.35f;
+            int mask = ~(1 << 4);
+            int boundaryLayer = LayerMask.NameToLayer("Boundary");
+            if (boundaryLayer >= 0) mask &= ~(1 << boundaryLayer);
+
+            if (Physics.SphereCast(origin, cc.radius * 0.85f, Vector3.down, out RaycastHit hit, 0.55f, mask, QueryTriggerInteraction.Ignore))
+            {
+                // Only walkable ground surfaces count as ground (prevents wall-jumping or sticking to fences/Boundary walls!)
+                if (!hit.collider.transform.IsChildOf(transform) && hit.normal.y >= 0.50f)
+                {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        private void EnterSwimMode()
+        {
+            wasInWater = true;
+            swimHorizBlend = 0f;
+            swimInputX = 0f;
+            swimInputZ = 0f;
+
+            EnsureAnimatorCapabilities();
+
+            if (characterAnimator != null)
+            {
+                if (hasSwimAnimator)
+                {
+                    // Keep Animator active to play handcrafted Blender Swim_* clips via SwimLocomotion 2D BlendTree!
+                    characterAnimator.enabled = true;
+                    characterAnimator.SetBool("IsSwimming", true);
+                    characterAnimator.SetBool("IsGrounded", false);
+                }
+                else
+                {
+                    characterAnimator.SetFloat("Speed", 0f);
+                    characterAnimator.SetBool("IsGrounded", true);
+                    characterAnimator.Play("Idle", 0, 0f);
+                    characterAnimator.Update(0f);
+                    characterAnimator.enabled = false;
+                }
+            }
+
+            CacheSwimBones();
+        }
+
+        /// <summary>
+        /// True when the swimmer is right beside a climbable shoreline, boulder, bridge edge, or shallow floor
+        /// so Space performs a clean bank-exit jump; false in deep open water so Space keeps them smoothly swimming!
+        /// </summary>
+        private bool IsNearClimbableBank(float waterSurfaceY, Vector3 moveDir)
+        {
+            int mask = ~(1 << 4);
+            int boundaryLayer = LayerMask.NameToLayer("Boundary");
+            if (boundaryLayer >= 0) mask &= ~(1 << boundaryLayer);
+
+            // 1) Shallow walkable riverbed right beneath feet
+            if (Physics.SphereCast(transform.position + Vector3.up * 0.45f, cc.radius * 0.85f, Vector3.down, out RaycastHit floorHit, 1.05f, mask, QueryTriggerInteraction.Ignore))
+            {
+                if (!floorHit.collider.transform.IsChildOf(transform) && floorHit.normal.y >= 0.40f)
+                {
+                    return true;
+                }
+            }
+
+            // 2) Solid riverbank / rock / shore directly ahead or within shoreline reach
+            Vector3 probeDir = moveDir.sqrMagnitude > 0.04f ? moveDir.normalized : transform.forward;
+            probeDir.y = 0f;
+            if (probeDir.sqrMagnitude < 0.01f) probeDir = transform.forward;
+            probeDir.Normalize();
+
+            Vector3 chestPos = new Vector3(transform.position.x, waterSurfaceY + 0.15f, transform.position.z);
+            if (Physics.SphereCast(chestPos, 0.32f, probeDir, out RaycastHit bankHit, 1.55f, mask, QueryTriggerInteraction.Ignore))
+            {
+                if (!bankHit.collider.transform.IsChildOf(transform))
+                {
+                    return true;
+                }
+            }
+
+            // 3) Water surface ends within 1.5m ahead (dry shoreline immediately in front!)
+            if (waterSurfaceCollider != null)
+            {
+                Vector3 ahead = transform.position + probeDir * 1.55f;
+                if (!waterSurfaceCollider.Raycast(new Ray(new Vector3(ahead.x, waterSurfaceY + 6f, ahead.z), Vector3.down), out _, 12f))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        private void ExitSwimMode(bool intoJump = false)
+        {
+            wasInWater = false;
+            isDivingUnderwater = false;
+            swimVerticalPitch = 0f;
+            swimInputX = 0f;
+            swimInputZ = 0f;
+
+            EnsureAnimatorCapabilities();
+
+            if (!hasSwimAnimator)
+            {
+                RestoreSwimRestBones();
+            }
+
+            if (characterAnimator != null)
+            {
+                characterAnimator.enabled = true;
+                if (hasSwimAnimator)
+                {
+                    characterAnimator.SetBool("IsSwimming", false);
+                    characterAnimator.SetBool("IsGrounded", !intoJump);
+                    if (intoJump)
+                    {
+                        characterAnimator.CrossFadeInFixedTime("Jump", 0.08f, 0);
+                    }
+                }
+                else
+                {
+                    characterAnimator.SetFloat("Speed", 0f);
+                    characterAnimator.SetBool("IsGrounded", !intoJump);
+                    characterAnimator.Play(intoJump ? "Jump" : "Idle", 0, 0f);
+                    characterAnimator.Update(0f);
+                }
+            }
+        }
+
+        private void CacheSwimBones()
+        {
+            if (characterVisual == null) return;
+            bHips = bSpine = bHead = null;
+            bUpperLegL = bLowerLegL = bUpperLegR = bLowerLegR = null;
+            bUpperArmL = bLowerArmL = bUpperArmR = bLowerArmR = null;
+
+            foreach (Transform t in characterVisual.GetComponentsInChildren<Transform>(true))
+            {
+                switch (t.name)
+                {
+                    case "Hips":       bHips = t;      rHips = t.localRotation; break;
+                    case "Spine":      bSpine = t;     rSpine = t.localRotation; break;
+                    case "Head":       bHead = t;      rHead = t.localRotation; break;
+                    case "UpperLeg.L": bUpperLegL = t; rUpperLegL = t.localRotation; break;
+                    case "LowerLeg.L": bLowerLegL = t; rLowerLegL = t.localRotation; break;
+                    case "UpperLeg.R": bUpperLegR = t; rUpperLegR = t.localRotation; break;
+                    case "LowerLeg.R": bLowerLegR = t; rLowerLegR = t.localRotation; break;
+                    case "UpperArm.L": bUpperArmL = t; rUpperArmL = t.localRotation; break;
+                    case "LowerArm.L": bLowerArmL = t; rLowerArmL = t.localRotation; break;
+                    case "UpperArm.R": bUpperArmR = t; rUpperArmR = t.localRotation; break;
+                    case "LowerArm.R": bLowerArmR = t; rLowerArmR = t.localRotation; break;
+                }
+            }
+            swimBonesCached = bHips != null;
+        }
+
+        private void RestoreSwimRestBones()
+        {
+            if (!swimBonesCached) return;
+            if (bHips != null)      bHips.localRotation = rHips;
+            if (bSpine != null)     bSpine.localRotation = rSpine;
+            if (bHead != null)      bHead.localRotation = rHead;
+            if (bUpperLegL != null) bUpperLegL.localRotation = rUpperLegL;
+            if (bLowerLegL != null) bLowerLegL.localRotation = rLowerLegL;
+            if (bUpperLegR != null) bUpperLegR.localRotation = rUpperLegR;
+            if (bLowerLegR != null) bLowerLegR.localRotation = rLowerLegR;
+            if (bUpperArmL != null) bUpperArmL.localRotation = rUpperArmL;
+            if (bLowerArmL != null) bLowerArmL.localRotation = rLowerArmL;
+            if (bUpperArmR != null) bUpperArmR.localRotation = rUpperArmR;
+            if (bLowerArmR != null) bLowerArmR.localRotation = rLowerArmR;
+        }
+
+        private void ApplyProceduralSwimPose()
+        {
+            RestoreSwimRestBones();
+
+            Vector3 rightAx = transform.right;
+            Vector3 upAx    = transform.up;
+            Vector3 fwdAx   = transform.forward;
+
+            // Directional swim weights (camera-facing torso: W = freestyle, S = backstroke, A/D = sidestroke)
+            float wFwd   = Mathf.Clamp01(swimInputZ);
+            float wBack  = Mathf.Clamp01(-swimInputZ);
+            float wRight = Mathf.Clamp01(swimInputX);
+            float wLeft  = Mathf.Clamp01(-swimInputX);
+            float moveMag = Mathf.Clamp01(new Vector2(swimInputX, swimInputZ).magnitude);
+
+            float dirSum = wFwd + wBack + wRight + wLeft;
+            float nFwd   = dirSum > 0.001f ? (wFwd / dirSum) : 0f;
+            float nBack  = dirSum > 0.001f ? (wBack / dirSum) : 0f;
+            float nRight = dirSum > 0.001f ? (wRight / dirSum) : 0f;
+            float nLeft  = dirSum > 0.001f ? (wLeft / dirSum) : 0f;
+            float nSide  = nRight + nLeft;
+            float nZ     = nFwd + nBack;
+
+            float s = Mathf.Sin(swimPhase);
+            float c = Mathf.Cos(swimPhase);
+
+            // 1) Torso (Hips + subtle Spine arch/curl)
+            //    Idle: upright treading (+14 deg)
+            //    W (Forward): horizontal freestyle (+65 deg)
+            //    S (Backstroke): reclined on back (-48 deg) with olympic shoulder roll
+            //    A/D (Sidestroke): banked smoothly into travel direction (+/-36 deg roll, +/-20 deg twist)
+            float dirPitch = nFwd * 65f + nBack * -48f + nSide * 22f;
+            float diveTiltScale = 1f - (nBack * moveMag) * 0.65f;
+            float bodyPitch = Mathf.Lerp(14f, dirPitch, moveMag) + swimVerticalPitch * diveTiltScale;
+
+            float fwdRoll  = s * 12f;
+            float backRoll = -c * 14f; // Dips pulling shoulder slightly deeper into water
+            float sideRoll = (nLeft - nRight) * 36f + s * 7f;
+            float dirRoll  = nFwd * fwdRoll + nBack * backRoll + nSide * sideRoll;
+            float bodyRoll = Mathf.Lerp(s * 3f, dirRoll, moveMag);
+
+            float bodyYaw = Mathf.Lerp(0f, (nRight - nLeft) * 20f, moveMag);
+
+            Quaternion hipsDelta = Quaternion.AngleAxis(bodyYaw, upAx)
+                                 * Quaternion.AngleAxis(bodyRoll, fwdAx)
+                                 * Quaternion.AngleAxis(bodyPitch, rightAx);
+            if (bHips != null)
+            {
+                bHips.rotation = hipsDelta * bHips.rotation;
+            }
+
+            // Gentle spine flexibility (slight chest curl on backstroke so head/shoulders float comfortably)
+            float spinePitch = Mathf.Lerp(0f, nFwd * -6f + nBack * 12f + nSide * 4f, moveMag);
+            Quaternion spineDelta = Quaternion.AngleAxis(spinePitch, hipsDelta * rightAx);
+            if (bSpine != null)
+            {
+                bSpine.rotation = spineDelta * bSpine.rotation;
+            }
+
+            Quaternion torsoRot = spineDelta * hipsDelta;
+            Vector3 torsoRight  = torsoRot * rightAx;
+            Vector3 torsoFwd    = torsoRot * fwdAx;
+
+            // 2) Head stays level & looking forward in camera direction across ALL swim modes
+            float fwdHeadPitch  = isDivingUnderwater ? -28f : -52f;
+            float backHeadPitch = isDivingUnderwater ? 18f : 30f;
+            float sideHeadPitch = -16f;
+            float dirHeadPitch  = nFwd * fwdHeadPitch + nBack * backHeadPitch + nSide * sideHeadPitch;
+            float headPitch     = Mathf.Lerp(-10f, dirHeadPitch, moveMag);
+            float headYaw       = -bodyYaw;
+            float headRoll      = Mathf.Lerp(0f, (nRight - nLeft) * 26f, moveMag);
+
+            if (bHead != null)
+            {
+                bHead.rotation = Quaternion.AngleAxis(headYaw, upAx)
+                               * Quaternion.AngleAxis(headRoll, fwdAx)
+                               * Quaternion.AngleAxis(headPitch, torsoRight)
+                               * bHead.rotation;
+            }
+
+            // 3) Legs: Flutter kick (Forward / Backstroke) + Sidestroke Scissor Kick (A/D)
+            Vector3 hipsRight = hipsDelta * rightAx;
+            Vector3 hipsFwd   = hipsDelta * fwdAx;
+
+            float sprintMult = swimSprintActive ? 1.2f : 1f;
+            float kickAmp = Mathf.Lerp(18f, (nFwd * 34f + nBack * 30f + nSide * 20f), moveMag) * sprintMult;
+            float kickL = Mathf.Sin(swimPhase * 2f) * kickAmp;
+            float kickR = -kickL;
+
+            // Lateral scissor kick component when swimming sideways (A/D)
+            float scissorAmp = nSide * moveMag * 26f * sprintMult;
+            float scissor = Mathf.Sin(swimPhase * 1.5f) * scissorAmp;
+            float legSpreadL = -Mathf.Abs(scissor) * 0.55f - scissor * 0.45f;
+            float legSpreadR =  Mathf.Abs(scissor) * 0.55f - scissor * 0.45f;
+
+            Quaternion qLegL = Quaternion.AngleAxis(kickL, hipsRight) * Quaternion.AngleAxis(legSpreadL, hipsFwd);
+            Quaternion qLegR = Quaternion.AngleAxis(kickR, hipsRight) * Quaternion.AngleAxis(legSpreadR, hipsFwd);
+
+            if (bUpperLegL != null) bUpperLegL.rotation = qLegL * bUpperLegL.rotation;
+            if (bUpperLegR != null) bUpperLegR.rotation = qLegR * bUpperLegR.rotation;
+
+            float baseKnee = Mathf.Lerp(28f, nFwd * 14f + nBack * 16f + nSide * 24f, moveMag);
+            float kneeBendL = baseKnee + Mathf.Lerp(Mathf.Max(0f, -kickL * 0.6f), Mathf.Max(0f, kickL * 0.45f), nBack * moveMag);
+            float kneeBendR = baseKnee + Mathf.Lerp(Mathf.Max(0f, -kickR * 0.6f), Mathf.Max(0f, kickR * 0.45f), nBack * moveMag);
+
+            if (bLowerLegL != null) bLowerLegL.rotation = Quaternion.AngleAxis(kneeBendL, qLegL * hipsRight) * bLowerLegL.rotation;
+            if (bLowerLegR != null) bLowerLegR.rotation = Quaternion.AngleAxis(kneeBendR, qLegR * hipsRight) * bLowerLegR.rotation;
+
+            // 4) Arms in torso-aligned coordinates (blended via Quaternion.Slerp -> zero unwinding!)
+            //    Idle: gentle sculling
+            Quaternion qIdleArmL = Quaternion.AngleAxis(-36f + s * 18f, torsoRight) * Quaternion.AngleAxis(-26f - c * 16f, torsoFwd);
+            Quaternion qIdleArmR = Quaternion.AngleAxis(-36f - s * 18f, torsoRight) * Quaternion.AngleAxis( 26f + c * 16f, torsoFwd);
+            float elbIdleL = -28f;
+            float elbIdleR = -28f;
+
+            //    Forward (W): crisp alternating freestyle reach & pull
+            Quaternion qFwdArmL = Quaternion.AngleAxis(-102f + s * 62f, torsoRight) * Quaternion.AngleAxis(-20f - c * 22f, torsoFwd);
+            Quaternion qFwdArmR = Quaternion.AngleAxis(-102f - s * 62f, torsoRight) * Quaternion.AngleAxis( 20f + c * 22f, torsoFwd);
+            float elbFwdL = -22f - Mathf.Max(0f,  c) * 32f;
+            float elbFwdR = -22f - Mathf.Max(0f, -c) * 32f;
+
+            //    Backward (S): authentic alternating 360-deg backstroke windmill!
+            //    0 deg = recovery straight up; 90 deg = reach back past head; 180 deg = wide deep scoop; 270 deg = push forward past thighs
+            float phaseDegL = swimPhase * Mathf.Rad2Deg;
+            float phaseDegR = (swimPhase + Mathf.PI) * Mathf.Rad2Deg;
+            float backSpreadL = -36f + 22f * c; // -14 deg above shoulder in air, -58 deg wide pulling underwater
+            float backSpreadR =  36f + 22f * c; // +58 deg wide pulling underwater when L is in air, +14 deg in air
+            Quaternion qBackArmL = Quaternion.AngleAxis(-90f - phaseDegL, torsoRight) * Quaternion.AngleAxis(backSpreadL, torsoFwd);
+            Quaternion qBackArmR = Quaternion.AngleAxis(-90f - phaseDegR, torsoRight) * Quaternion.AngleAxis(backSpreadR, torsoFwd);
+            float elbBackL = -10f - 38f * Mathf.Max(0f, -c);
+            float elbBackR = -10f - 38f * Mathf.Max(0f,  c);
+
+            //    Sidestroke Right (D): Right arm leads reaching right & pulling inward; Left arm pushes water left
+            Quaternion qRightArmR = Quaternion.AngleAxis(-52f + s * 26f, torsoRight) * Quaternion.AngleAxis( 62f + c * 34f, torsoFwd);
+            Quaternion qRightArmL = Quaternion.AngleAxis(-42f - s * 22f, torsoRight) * Quaternion.AngleAxis(-46f - c * 26f, torsoFwd);
+            float elbRightR = -20f - Mathf.Max(0f, -c) * 40f;
+            float elbRightL = -24f - Mathf.Max(0f,  c) * 32f;
+
+            //    Sidestroke Left (A): exact mirror — Left arm leads reaching left & pulling inward; Right arm pushes water right
+            Quaternion qLeftArmL = Quaternion.AngleAxis(-52f + s * 26f, torsoRight) * Quaternion.AngleAxis(-62f - c * 34f, torsoFwd);
+            Quaternion qLeftArmR = Quaternion.AngleAxis(-42f - s * 22f, torsoRight) * Quaternion.AngleAxis( 46f + c * 26f, torsoFwd);
+            float elbLeftL = -20f - Mathf.Max(0f, -c) * 40f;
+            float elbLeftR = -24f - Mathf.Max(0f,  c) * 32f;
+
+            // Combine Z-axis pose (Forward vs Backstroke) and X-axis pose (Right vs Left), then blend with Idle
+            Quaternion qZArmL = nFwd >= nBack ? qFwdArmL : qBackArmL;
+            Quaternion qZArmR = nFwd >= nBack ? qFwdArmR : qBackArmR;
+            float elbZL = nFwd >= nBack ? elbFwdL : elbBackL;
+            float elbZR = nFwd >= nBack ? elbFwdR : elbBackR;
+
+            Quaternion qXArmL = nRight >= nLeft ? qRightArmL : qLeftArmL;
+            Quaternion qXArmR = nRight >= nLeft ? qRightArmR : qLeftArmR;
+            float elbXL = nRight >= nLeft ? elbRightL : elbLeftL;
+            float elbXR = nRight >= nLeft ? elbRightR : elbLeftR;
+
+            float sideRatio = (nZ + nSide) > 0.001f ? (nSide / (nZ + nSide)) : 0f;
+            Quaternion qDirArmL = Quaternion.Slerp(qZArmL, qXArmL, sideRatio);
+            Quaternion qDirArmR = Quaternion.Slerp(qZArmR, qXArmR, sideRatio);
+            float elbDirL = Mathf.Lerp(elbZL, elbXL, sideRatio);
+            float elbDirR = Mathf.Lerp(elbZR, elbXR, sideRatio);
+
+            Quaternion qFinalArmL = Quaternion.Slerp(qIdleArmL, qDirArmL, moveMag);
+            Quaternion qFinalArmR = Quaternion.Slerp(qIdleArmR, qDirArmR, moveMag);
+            float elbFinalL = Mathf.Lerp(elbIdleL, elbDirL, moveMag);
+            float elbFinalR = Mathf.Lerp(elbIdleR, elbDirR, moveMag);
+
+            if (bUpperArmL != null) bUpperArmL.rotation = qFinalArmL * bUpperArmL.rotation;
+            if (bUpperArmR != null) bUpperArmR.rotation = qFinalArmR * bUpperArmR.rotation;
+
+            if (bLowerArmL != null) bLowerArmL.rotation = Quaternion.AngleAxis(elbFinalL, qFinalArmL * torsoRight) * bLowerArmL.rotation;
+            if (bLowerArmR != null) bLowerArmR.rotation = Quaternion.AngleAxis(elbFinalR, qFinalArmR * torsoRight) * bLowerArmR.rotation;
+        }
+
+        private void EnsureAnimatorCapabilities()
+        {
+            if (animatorParamsChecked || characterAnimator == null || characterAnimator.runtimeAnimatorController == null)
+                return;
+
+            // Never latch false before the Animator playable graph is active and initialized!
+            if (!characterAnimator.isActiveAndEnabled || !characterAnimator.isInitialized)
+                return;
+
+            var parms = characterAnimator.parameters;
+            if (parms == null || parms.Length == 0)
+                return;
+
+            animatorParamsChecked = true;
+            hasDirectionalAnimator = false;
+            hasSwimAnimator = false;
+            foreach (var p in parms)
+            {
+                if (p.name == "MoveX") hasDirectionalAnimator = true;
+                else if (p.name == "IsSwimming") hasSwimAnimator = true;
+            }
+        }
+
+        private void UpdateCharacterAnimation(float targetMoveX, float targetMoveZ, float targetSpeed, bool grounded, bool swimming)
+        {
+            EnsureAnimatorCapabilities();
+
+            float smooth = 1f - Mathf.Exp(-(swimming ? 7.5f : 11.5f) * Time.deltaTime);
+            animMoveXParam = Mathf.Lerp(animMoveXParam, targetMoveX, smooth);
+            animMoveZParam = Mathf.Lerp(animMoveZParam, targetMoveZ, smooth);
+            if (Mathf.Abs(animMoveXParam) < 0.01f && Mathf.Abs(targetMoveX) < 0.01f) animMoveXParam = 0f;
+            if (Mathf.Abs(animMoveZParam) < 0.01f && Mathf.Abs(targetMoveZ) < 0.01f) animMoveZParam = 0f;
+
+            animSpeedParam = Mathf.Lerp(animSpeedParam, targetSpeed, Time.deltaTime * 10f);
+            if (animSpeedParam < 0.01f && targetSpeed == 0f) animSpeedParam = 0f;
+
+            if (characterAnimator != null && characterAnimator.isActiveAndEnabled)
+            {
+                if (hasDirectionalAnimator)
+                {
+                    characterAnimator.SetFloat("MoveX", animMoveXParam);
+                    characterAnimator.SetFloat("MoveZ", animMoveZParam);
+                }
+                if (hasSwimAnimator)
+                {
+                    characterAnimator.SetBool("IsSwimming", swimming);
+                }
+                characterAnimator.SetFloat("Speed", animSpeedParam);
+                characterAnimator.SetBool("IsGrounded", grounded);
+            }
+        }
+
+        private void UpdateCameraPosition()
+        {
+            if (cameraPivot == null || playerCamera == null) return;
+
+            float dt = Time.deltaTime;
+            // Instant crisp TPS <-> FPS cut (never slowly zooms into the back of the character's head/neck!)
+            currentTpsDistance = isThirdPerson ? Mathf.Abs(tpsCamOffset.z) : 0f;
+            if (headRenderers.Count > 0)
+            {
+                SetHeadShadowOnlyMode(!isThirdPerson && currentTpsDistance < 0.5f);
+            }
+
+            float bobY = (!isThirdPerson && bobTimer > 0f) ? Mathf.Sin(bobTimer) * bobAmount : 0f;
+
+            // Keep True-FPS body positioned cleanly behind the neck collar so looking down shows shirt, shorts,
+            // hands & stepping sneakers cleanly (ZERO hollow neck stump!) and swimming puts hands right in front!
+            if (characterVisual != null && headRenderers.Count > 0)
+            {
+                Vector3 desiredVisPos = visualBaseLocalPos;
+                if (!isThirdPerson)
+                {
+                    if (isInWater)
+                    {
+                        desiredVisPos.z = visualBaseLocalPos.z - 0.12f;
+                    }
+                    else
+                    {
+                        float lookDown01 = Mathf.Clamp01((pitch - 22f) / 52f);
+                        desiredVisPos.z = visualBaseLocalPos.z - Mathf.Lerp(0.13f, 0.25f, lookDown01);
+                    }
+                }
+                characterVisual.transform.localPosition = Vector3.Lerp(
+                    characterVisual.transform.localPosition,
+                    desiredVisPos,
+                    1f - Mathf.Exp(-16f * dt)
+                );
+            }
+
+            if (isThirdPerson)
+            {
+                float desiredWorldPivotY = transform.position.y + fpsCamOffset.y + 0.12f;
+                if (!pivotYInitialized)
+                {
+                    smoothedPivotY = desiredWorldPivotY;
+                    pivotYInitialized = true;
+                }
+                else
+                {
+                    smoothedPivotY = Mathf.Lerp(smoothedPivotY, desiredWorldPivotY, 1f - Mathf.Exp(-14f * dt));
+                }
+                float localPivotY = Mathf.Clamp(smoothedPivotY - transform.position.y, fpsCamOffset.y - 0.35f, fpsCamOffset.y + 0.45f);
+                cameraPivot.localPosition = new Vector3(0f, localPivotY, 0f);
+            }
+            else
+            {
+                // True Full-Body FPS Camera Pivot:
+                //   On land: crisp eye height slightly ahead of collar so feet & swinging gloves frame naturally!
+                //   In water: smoothly tracks the animated Head bone forward of collar so swimming arms sweep in front!
+                Vector3 targetFpsPivot = new Vector3(0f, 1.44f + bobY, 0.11f);
+                if (isInWater && bHead != null)
+                {
+                    Vector3 headLocal = transform.InverseTransformPoint(bHead.position);
+                    targetFpsPivot = new Vector3(
+                        Mathf.Clamp(headLocal.x * 0.35f, -0.18f, 0.18f),
+                        Mathf.Clamp(headLocal.y + 0.12f, 0.72f, 1.50f),
+                        Mathf.Clamp(headLocal.z + 0.22f, -0.25f, 0.65f)
+                    );
+                }
+
+                if (!fpsPivotInitialized)
+                {
+                    smoothedFpsLocalPivot = targetFpsPivot;
+                    fpsPivotInitialized = true;
+                }
+                else
+                {
+                    smoothedFpsLocalPivot = Vector3.Lerp(smoothedFpsLocalPivot, targetFpsPivot, 1f - Mathf.Exp(-12f * dt));
+                }
+                cameraPivot.localPosition = smoothedFpsLocalPivot;
+            }
+
+            if (currentTpsDistance > 0.05f)
+            {
+                Vector3 pivotWorld = cameraPivot.position;
+                Vector3 backDir = -cameraPivot.forward;
+                float targetSafeDist = currentTpsDistance;
+
+                int mask = ~(1 << 4);
+                int boundaryLayer = LayerMask.NameToLayer("Boundary");
+                if (boundaryLayer >= 0) mask &= ~(1 << boundaryLayer);
+                RaycastHit[] hits = Physics.SphereCastAll(pivotWorld, 0.22f, backDir, currentTpsDistance, mask, QueryTriggerInteraction.Ignore);
+                float nearest = currentTpsDistance;
+                for (int i = 0; i < hits.Length; i++)
+                {
+                    if (hits[i].collider == null) continue;
+                    if (hits[i].collider.transform.IsChildOf(transform)) continue;
+                    if (hits[i].distance < nearest)
+                    {
+                        nearest = hits[i].distance;
+                    }
+                }
+                if (nearest < currentTpsDistance)
+                {
+                    targetSafeDist = Mathf.Max(0.75f, nearest - 0.18f);
+                }
+
+                float dampRate = targetSafeDist < smoothedSafeDist ? 22f : 8f;
+                smoothedSafeDist = Mathf.Lerp(smoothedSafeDist, targetSafeDist, 1f - Mathf.Exp(-dampRate * dt));
+
+                playerCamera.transform.localPosition = new Vector3(0f, isThirdPerson ? tpsCamOffset.y : 0f, -smoothedSafeDist);
+                playerCamera.transform.localRotation = Quaternion.identity;
+            }
+            else
+            {
+                smoothedSafeDist = 0f;
+                playerCamera.transform.localPosition = Vector3.zero;
+                playerCamera.transform.localRotation = Quaternion.identity;
+            }
+
+            // Prevent camera near-clip plane from straddling the exact water surface (eliminates empty-void split view at waterline!)
+            if (waterSurfaceCollider != null)
+            {
+                Vector3 camW = playerCamera.transform.position;
+                Ray wRay = new Ray(new Vector3(camW.x, camW.y + 20f, camW.z), Vector3.down);
+                if (waterSurfaceCollider.Raycast(wRay, out RaycastHit wHit, 40f))
+                {
+                    float wy = wHit.point.y;
+                    float dy = camW.y - wy;
+                    if (dy > -0.14f && dy < 0.24f)
+                    {
+                        // Snap cleanly just below water if diving/looking under, or cleanly above water if at surface
+                        bool preferUnder = isDivingUnderwater || (isInWater && dy < 0.04f);
+                        camW.y = preferUnder ? (wy - 0.16f) : (wy + 0.26f);
+                        playerCamera.transform.position = camW;
+                    }
+                }
+            }
+        }
+
+        private void OnGUI()
+        {
+            if (!isInWater || isDriving || uiOpen) return;
+
+            if (swimHudStyle == null)
+            {
+                swimHudStyle = new GUIStyle(GUI.skin.box)
+                {
+                    fontSize = 14,
+                    fontStyle = FontStyle.Bold,
+                    alignment = TextAnchor.MiddleCenter,
+                    normal = { textColor = new Color(0.86f, 0.98f, 1f) }
+                };
+            }
+
+            string label = isDivingUnderwater
+                ? "SU ALTI DALIŞ  |  WASD: Yüz  |  Ctrl / C: Derine Dal  |  Space: Yukarı Yüz  |  Shift: Hızlı"
+                : "YÜZME  |  WASD: Yüz  |  Ctrl / C: Suya Dal  |  Space: Sudan Çık  |  Shift: Hızlı";
+            float w = 640f;
+            GUI.Box(new Rect((Screen.width - w) * 0.5f, Screen.height - 54f, w, 34f), label, swimHudStyle);
+        }
+    }
+}

@@ -4,7 +4,7 @@
 PlayerSettings:
   m_ObjectHideFlags: 0
   serializedVersion: 28
-  productGUID: eb21e436301eed04fa3326af361ee45f
+  productGUID: e527988dd8e96434186f3a89f7a2de35
   AndroidProfiler: 0
   AndroidFilterTouchesWhenObscured: 0
   AndroidEnableSustainedPerformanceMode: 0
@@ -13,7 +13,7 @@ PlayerSettings:
   useOnDemandResources: 0
   accelerometerFrequency: 60
   companyName: DefaultCompany
-  productName: No Golf Balls Left
+  productName: GolfBall
   defaultCursor: {fileID: 0}
   cursorHotspot: {x: 0, y: 0}
   m_SplashScreenBackgroundColor: {r: 0.13725491, g: 0.12156863, b: 0.1254902, a: 1}
@@ -829,7 +829,12 @@ PlayerSettings:
   webGLCloseOnQuit: 0
   webWasm2023: 0
   webEnableSubmoduleStrippingCompatibility: 0
-  scriptingDefineSymbols: {}
+  scriptingDefineSymbols:
+    Android: HAW_SHORELINE;HAW_SHORELINE_1_0;HAW_SHORELINE_1_1
+    Server: HAW_SHORELINE;HAW_SHORELINE_1_0;HAW_SHORELINE_1_1
+    Standalone: HAW_SHORELINE;HAW_SHORELINE_1_0;HAW_SHORELINE_1_1
+    WebGL: HAW_SHORELINE;HAW_SHORELINE_1_0;HAW_SHORELINE_1_1
+    iPhone: HAW_SHORELINE;HAW_SHORELINE_1_0;HAW_SHORELINE_1_1
   additionalCompilerArguments: {}
   platformArchitecture: {}
   scriptingBackend:
@@ -850,14 +855,14 @@ PlayerSettings:
   editorAssembliesCompatibilityLevel: 1
   m_RenderingPath: 1
   m_MobileRenderingPath: 1
-  metroPackageName: No Golf Balls Left
+  metroPackageName: GolfBall
   metroPackageVersion: 
   metroCertificatePath: 
   metroCertificatePassword: 
   metroCertificateSubject: 
   metroCertificateIssuer: 
   metroCertificateNotAfter: 0000000000000000
-  metroApplicationDescription: No Golf Balls Left
+  metroApplicationDescription: GolfBall
   wsaImages: {}
   metroTileShortName: 
   metroTileShowName: 0
@@ -928,10 +933,10 @@ PlayerSettings:
   captureStartupLogs: {}
   activeInputHandler: 1
   windowsGamepadBackendHint: 0
-  cloudProjectId: 3c3d125d-e189-48d4-b389-a872b09cd66b
+  cloudProjectId: b5bab271-bef2-4f87-97f4-242cafa71255
   framebufferDepthMemorylessMode: 0
   qualitySettingsNames: []
-  projectName: No Golf Balls Left 2026-12-11_09-07-03
+  projectName: GolfBall
   organizationId: sametciil27
   cloudEnabled: 0
   legacyClampBlendShapeWeights: 0
