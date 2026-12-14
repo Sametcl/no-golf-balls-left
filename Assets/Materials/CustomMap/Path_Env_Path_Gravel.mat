@@ -23,18 +23,38 @@ Material:
   m_SavedProperties:
     serializedVersion: 3
     m_TexEnvs:
+    - _BaseMap:
+        m_Texture: {fileID: 2800000, guid: c6ed2c20634ac7a4280ef9aa67f7a063, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _BumpMap:
+        m_Texture: {fileID: 2800000, guid: dfdafafd9c2888644ba518f7489aa532, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
     - _DetailNoiseTex:
         m_Texture: {fileID: 2800000, guid: 4d27ed70e9afe8f4b8053c557bc97808, type: 3}
         m_Scale: {x: 1, y: 1}
         m_Offset: {x: 0, y: 0}
+    - _OcclusionMap:
+        m_Texture: {fileID: 2800000, guid: 85c91a2e1670296499ee289c0e6962da, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _RoughnessMap:
+        m_Texture: {fileID: 2800000, guid: 941b21caafeb11e449b2c91bbec53f3b, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
     m_Ints: []
     m_Floats:
+    - _BumpScale: 0.45
     - _GrainScale: 0.85
     - _GrainStrength: 0.08
-    - _MacroScale: 0.055
-    - _MacroStrength: 0.14
+    - _MacroScale: 0.045
+    - _MacroStrength: 0.12
+    - _OcclusionStrength: 0.26
+    - _SmoothnessScale: 0.22
+    - _TileScale: 0.36
     m_Colors:
-    - _BaseColor: {r: 0.8860039, g: 0.80363095, b: 0.67263293, a: 1}
+    - _BaseColor: {r: 1.14, g: 1.11, b: 1.04, a: 1}
     - _DarkPatchTint: {r: 0.87, g: 0.84, b: 0.8, a: 1}
     - _LightPatchTint: {r: 1.09, g: 1.07, b: 0.99, a: 1}
   m_BuildTextureStacks: []

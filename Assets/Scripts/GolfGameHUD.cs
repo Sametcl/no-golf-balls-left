@@ -36,9 +36,12 @@ namespace GolfPrototype
         private Sprite spSlotLocked;
         private Sprite spCircleDark;
         private Sprite spCircleActive;
+        private Sprite spStaminaRing;
         private Sprite spCrosshairDot;
         private Sprite spBarTrack;
         private Sprite spBarFill;
+        private Sprite spFuelFillL, spFuelFillM, spFuelFillR;
+        private Sprite spFuelBorderL, spFuelBorderM, spFuelBorderR;
 
         // Live HUD elements
         private GameObject crosshairRoot;
@@ -48,6 +51,29 @@ namespace GolfPrototype
         private Text ballPromptKeyText;
         private Text ballPromptLabelText;
         private bool ballPromptActive;
+
+        // Bottom-right (above Toplama Kapasitesi) "+1 [golfball]" rolling pickup feed (max 5 rows, newest stacks one step ABOVE!)
+        private const int MaxPickupFeedRows = 5;
+        private const float PickupFeedLifetime = 1.05f;
+        private const float PickupFeedFadeStart = 0.68f;
+        private const float PickupFeedBaseX = -185f;
+        private const float PickupFeedBaseY = 132f;
+        private const float PickupFeedRowSpacing = 38f;
+
+        private class PickupFeedSlot
+        {
+            public GameObject Root;
+            public RectTransform Rt;
+            public CanvasGroup Group;
+            public Text PlusText;
+            public Image BallIcon;
+            public float Age;
+            public float CurrentY;
+            public bool InUse;
+        }
+
+        private readonly PickupFeedSlot[] pickupFeedPool = new PickupFeedSlot[MaxPickupFeedRows];
+        private readonly List<PickupFeedSlot> activePickupFeed = new List<PickupFeedSlot>(MaxPickupFeedRows);
         private Text globalBallsText;
         private Image globalProgressFill;
         private Text topCoinsText;
@@ -64,11 +90,22 @@ namespace GolfPrototype
         }
         private readonly List<TeamRowUI> teamRows = new List<TeamRowUI>();
 
-        // Sprint indicator
+        // Bottom-left stamina / fatigue indicator (hidden while driving Golf Cart!)
+        private GameObject sprintWidgetRoot;
         private Image sprintCircleImg;
         private Image sprintGlyphImg;
-        private Image shiftCapBg;
+        private Image staminaRingFill;
+        private Text fatiguedLabelText;
         private bool lastSprintState;
+
+        // Bottom-left Golf Cart Speed & 6-Segment Fuel HUD (visible ONLY while driving, no background box!)
+        private const int FuelSegmentCount = 6;
+        private GameObject cartHudRoot;
+        private Text cartSpeedText;
+        private Image cartFuelPumpImg;
+        private readonly Image[] cartFuelSegFills = new Image[FuelSegmentCount];
+        private readonly Image[] cartFuelSegBorders = new Image[FuelSegmentCount];
+        private int lastDisplayedKmh = -1;
 
         // 3-Slot Hotbar UI
         private struct HotbarSlotUI
@@ -163,7 +200,8 @@ namespace GolfPrototype
                 Texture2D tex = Resources.Load<Texture2D>(resourcePath);
                 if (tex != null)
                 {
-                    tex.filterMode = FilterMode.Bilinear;
+                    tex.filterMode = FilterMode.Trilinear;
+                    tex.mipMapBias = -0.35f;
                     tex.wrapMode = TextureWrapMode.Clamp;
                     sp = Sprite.Create(tex, new Rect(0, 0, tex.width, tex.height), new Vector2(0.5f, 0.5f), 100f);
                 }
@@ -192,10 +230,19 @@ namespace GolfPrototype
 
             spCircleDark    = CreateCircleSprite(80, 3.5f, new Color(0.12f, 0.15f, 0.20f, 0.84f), rimSilver);
             spCircleActive  = CreateCircleSprite(80, 4.5f, new Color(0.24f, 0.20f, 0.08f, 0.94f), rimGold);
-            // Thick solid white filled circle dot with crisp dark outline (exact match to reference crosshair!)
-            spCrosshairDot  = CreateCircleSprite(48, 7f, Color.white, new Color(0.05f, 0.07f, 0.10f, 0.92f));
+            spStaminaRing   = CreateCircleSprite(96, 8.5f, Color.clear, Color.white);
+            // Crisp solid white filled circle dot with clean dark outline
+            spCrosshairDot  = CreateCircleSprite(48, 6f, Color.white, new Color(0.05f, 0.07f, 0.10f, 0.92f));
             spBarTrack      = CreateRoundedRectSprite(32, 8,  0, new Color(0.06f, 0.08f, 0.11f, 0.78f), Color.clear);
             spBarFill       = CreateRoundedRectSprite(32, 8,  0, Color.white, Color.clear);
+
+            // Ultra-crisp high-res Trilinear slanted parallelogram sprites for the 6-segment Golf Cart fuel bar
+            spFuelFillL     = CreateSlantedSegmentSprite(128, 64, 16f, 12f, 5.2f, true,  false, true);
+            spFuelFillM     = CreateSlantedSegmentSprite(128, 64, 16f, 12f, 5.2f, false, false, true);
+            spFuelFillR     = CreateSlantedSegmentSprite(128, 64, 16f, 12f, 5.2f, false, true,  true);
+            spFuelBorderL   = CreateSlantedSegmentSprite(128, 64, 16f, 12f, 5.2f, true,  false, false);
+            spFuelBorderM   = CreateSlantedSegmentSprite(128, 64, 16f, 12f, 5.2f, false, false, false);
+            spFuelBorderR   = CreateSlantedSegmentSprite(128, 64, 16f, 12f, 5.2f, false, true,  false);
         }
 
         private void Update()
@@ -261,14 +308,131 @@ namespace GolfPrototype
                 crosshairDotRt.localScale = new Vector3(ns, ns, 1f);
             }
 
-            // Reactive Bottom-Left Sprint Indicator glow!
-            bool sprinting = fpsController != null && fpsController.IsSprinting;
-            if (sprinting != lastSprintState)
+            UpdatePickupFeed(Time.deltaTime, !shopOpen && !IsQuestsOpen && !driving);
+
+            // Reactive Bottom-Left Stamina & Fatigue Ring (hidden while driving Golf Cart, restored on exit!)
+            bool isDriving = fpsController != null && fpsController.IsDriving;
+            if (sprintWidgetRoot != null)
             {
-                lastSprintState = sprinting;
-                if (sprintCircleImg != null) sprintCircleImg.sprite = sprinting ? spCircleActive : spCircleDark;
-                if (sprintGlyphImg != null) sprintGlyphImg.color = sprinting ? new Color(1f, 0.86f, 0.24f, 1f) : Color.white;
-                if (shiftCapBg != null) shiftCapBg.color = sprinting ? new Color(1f, 0.88f, 0.42f, 1f) : Color.white;
+                bool showSprintWidget = !isDriving;
+                if (sprintWidgetRoot.activeSelf != showSprintWidget)
+                {
+                    sprintWidgetRoot.SetActive(showSprintWidget);
+                }
+            }
+
+            if (!isDriving)
+            {
+                bool sprinting = fpsController != null && fpsController.IsSprinting;
+                bool exhausted = fpsController != null && fpsController.IsExhausted;
+                float stamina01 = fpsController != null ? fpsController.StaminaNormalized : 1f;
+
+                if (sprinting != lastSprintState)
+                {
+                    lastSprintState = sprinting;
+                    if (sprintCircleImg != null) sprintCircleImg.sprite = sprinting ? spCircleActive : spCircleDark;
+                }
+                if (staminaRingFill != null)
+                {
+                    staminaRingFill.fillAmount = stamina01;
+                    if (exhausted)
+                    {
+                        float pulse = 0.65f + 0.35f * Mathf.Sin(Time.time * 9f);
+                        staminaRingFill.color = new Color(1.0f, 0.30f, 0.22f, pulse);
+                    }
+                    else if (sprinting)
+                    {
+                        staminaRingFill.color = Color.Lerp(new Color(1.0f, 0.45f, 0.20f, 1f), new Color(1.0f, 0.86f, 0.22f, 1f), Mathf.Clamp01((stamina01 - 0.15f) / 0.55f));
+                    }
+                    else
+                    {
+                        staminaRingFill.color = Color.Lerp(new Color(1.0f, 0.68f, 0.24f, 0.92f), new Color(0.38f, 0.92f, 0.42f, 0.90f), stamina01);
+                    }
+                }
+                if (sprintGlyphImg != null)
+                {
+                    if (exhausted)
+                    {
+                        float pulse = 0.45f + 0.25f * Mathf.Sin(Time.time * 9f);
+                        sprintGlyphImg.color = new Color(1.0f, 0.42f, 0.34f, pulse);
+                    }
+                    else if (sprinting)
+                    {
+                        sprintGlyphImg.color = new Color(1f, 0.86f, 0.24f, 1f);
+                    }
+                    else
+                    {
+                        sprintGlyphImg.color = Color.white;
+                    }
+                }
+                if (fatiguedLabelText != null)
+                {
+                    if (fatiguedLabelText.gameObject.activeSelf != exhausted)
+                    {
+                        fatiguedLabelText.gameObject.SetActive(exhausted);
+                    }
+                }
+            }
+
+            // Bottom-Left Golf Cart Speedometer & 6-Segment Fuel Bar (visible ONLY while driving!)
+            GolfCartController activeCart = isDriving ? GolfCartController.ActiveCart : null;
+            bool showCartHud = activeCart != null && !shopOpen && !IsQuestsOpen;
+            if (cartHudRoot != null)
+            {
+                if (cartHudRoot.activeSelf != showCartHud)
+                {
+                    cartHudRoot.SetActive(showCartHud);
+                    if (showCartHud)
+                    {
+                        lastDisplayedKmh = -1;
+                    }
+                }
+            }
+
+            if (showCartHud)
+            {
+                int kmh = Mathf.RoundToInt(activeCart.CurrentSpeedKmh);
+                if (kmh != lastDisplayedKmh && cartSpeedText != null)
+                {
+                    lastDisplayedKmh = kmh;
+                    cartSpeedText.text = kmh.ToString();
+                }
+
+                float fuel01 = activeCart.FuelNormalized;
+                int filledSegs = fuel01 <= 0.001f ? 0 : Mathf.Clamp(Mathf.CeilToInt(fuel01 * FuelSegmentCount), 1, FuelSegmentCount);
+
+                // Smooth color state matching reference: Green (4-6) -> Orange (2-3) -> Red (0-1)
+                Color activeFillCol;
+                Color emptyFillCol;
+                Color borderCol;
+
+                if (filledSegs >= 4)
+                {
+                    activeFillCol = new Color(0.14f, 0.90f, 0.36f, 1.00f);
+                    emptyFillCol  = new Color(0.04f, 0.14f, 0.06f, 0.18f);
+                    borderCol     = new Color(0.08f, 0.36f, 0.13f, 0.92f);
+                }
+                else if (filledSegs >= 2)
+                {
+                    activeFillCol = new Color(1.00f, 0.62f, 0.08f, 1.00f);
+                    emptyFillCol  = new Color(0.16f, 0.11f, 0.02f, 0.18f);
+                    borderCol     = new Color(0.36f, 0.24f, 0.04f, 0.92f);
+                }
+                else
+                {
+                    float pulse = 0.78f + 0.22f * Mathf.Sin(Time.time * 8f);
+                    activeFillCol = new Color(0.95f, 0.17f, 0.17f, pulse);
+                    emptyFillCol  = new Color(0.18f, 0.04f, 0.04f, 0.20f);
+                    borderCol     = new Color(0.48f, 0.08f, 0.06f, 0.95f);
+                }
+
+                for (int i = 0; i < FuelSegmentCount; i++)
+                {
+                    if (cartFuelSegFills[i] != null)
+                        cartFuelSegFills[i].color = (i < filledSegs) ? activeFillCol : emptyFillCol;
+                    if (cartFuelSegBorders[i] != null)
+                        cartFuelSegBorders[i].color = borderCol;
+                }
             }
         }
 
@@ -308,6 +472,7 @@ namespace GolfPrototype
             BuildTopCenterGoalPill(root);
             BuildTopRightCoinsAndActions(root);
             BuildBottomLeftSprintWidget(root);
+            BuildBottomLeftCartWidget(root);
             BuildBottomCenterHotbar(root);
             BuildBottomRightCapacityCard(root);
             BuildQuestsModal(root);
@@ -334,29 +499,166 @@ namespace GolfPrototype
             crosshairDotRt = dotImg.rectTransform;
             crosshairDotRt.anchorMin = crosshairDotRt.anchorMax = crosshairDotRt.pivot = new Vector2(0.5f, 0.5f);
             crosshairDotRt.anchoredPosition = Vector2.zero;
-            crosshairDotRt.sizeDelta = new Vector2(13f, 13f);
+            crosshairDotRt.sizeDelta = new Vector2(9f, 9f);
 
-            // Compact dark rounded [E] TOPLA pill right below the center dot (1-to-1 match to reference!)
+            // Clean dark rounded [E] TOPLA pill right below the center dot with comfortable breathing height!
             ballPromptRoot = CreateSlicedPanel(root, "BallPickupPrompt", spCardDark,
                 new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f),
-                new Vector2(0f, -54f), new Vector2(142f, 40f));
+                new Vector2(0f, -58f), new Vector2(154f, 52f));
             ballPromptRt = ballPromptRoot.GetComponent<RectTransform>();
             ballPromptRoot.GetComponent<Image>().raycastTarget = false;
 
             var keyCap = CreateSlicedPanel(ballPromptRoot.transform, "KeyCap", spKeycap,
                 new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(0, 0.5f),
-                new Vector2(10f, 0f), new Vector2(28f, 26f));
+                new Vector2(10f, 0f), new Vector2(34f, 34f));
             keyCap.GetComponent<Image>().raycastTarget = false;
 
-            ballPromptKeyText = CreateStyledText(keyCap.transform, "Key", "E", 16, true, TextAnchor.MiddleCenter, Color.white, false);
+            ballPromptKeyText = CreateStyledText(keyCap.transform, "Key", "E", 19, true, TextAnchor.MiddleCenter, Color.white, false);
             Stretch(ballPromptKeyText.rectTransform, Vector2.zero, Vector2.zero);
 
-            ballPromptLabelText = CreateStyledText(ballPromptRoot.transform, "Label", "TOPLA", 18, true, TextAnchor.MiddleLeft, Color.white);
+            ballPromptLabelText = CreateStyledText(ballPromptRoot.transform, "Label", "TOPLA", 20, true, TextAnchor.MiddleLeft, Color.white);
             SetRect(ballPromptLabelText.rectTransform, new Vector2(0, 0), new Vector2(1, 1), new Vector2(0.5f, 0.5f), Vector2.zero, Vector2.zero);
-            ballPromptLabelText.rectTransform.offsetMin = new Vector2(48f, 0f);
-            ballPromptLabelText.rectTransform.offsetMax = new Vector2(-10f, 0f);
+            ballPromptLabelText.rectTransform.offsetMin = new Vector2(54f, 0f);
+            ballPromptLabelText.rectTransform.offsetMax = new Vector2(-12f, 0f);
 
             ballPromptRoot.SetActive(false);
+
+            // Build 5 pooled rolling "+1 [golfball]" floating rows directly ABOVE Bottom-Right Toplama Kapasitesi!
+            Sprite ballSp = LoadIcon("UI/Icons/icon_golfball");
+            for (int i = 0; i < MaxPickupFeedRows; i++)
+            {
+                var rowObj = new GameObject("PickupFeedRow_" + i);
+                rowObj.transform.SetParent(root, false);
+                var rRt = rowObj.AddComponent<RectTransform>();
+                rRt.anchorMin = rRt.anchorMax = new Vector2(1f, 0f);
+                rRt.pivot = new Vector2(0.5f, 0.5f);
+                rRt.anchoredPosition = new Vector2(PickupFeedBaseX, PickupFeedBaseY);
+                rRt.sizeDelta = new Vector2(124f, 38f);
+
+                var cg = rowObj.AddComponent<CanvasGroup>();
+                cg.blocksRaycasts = false;
+                cg.interactable = false;
+
+                var plusTxt = CreateStyledText(rowObj.transform, "Plus", "+1", 31, true, TextAnchor.MiddleRight, Color.white, true);
+                SetRect(plusTxt.rectTransform, new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(0f, 0f), new Vector2(64f, 38f));
+                var ol = plusTxt.gameObject.AddComponent<Outline>();
+                ol.effectColor = new Color(0.04f, 0.06f, 0.09f, 0.86f);
+                ol.effectDistance = new Vector2(1.8f, -1.8f);
+
+                var iconImg = CreateIconImage(rowObj.transform, "Ball", ballSp,
+                    new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(0, 0.5f),
+                    new Vector2(70f, 0f), new Vector2(34f, 34f), Color.white);
+
+                rowObj.SetActive(false);
+                pickupFeedPool[i] = new PickupFeedSlot
+                {
+                    Root = rowObj,
+                    Rt = rRt,
+                    Group = cg,
+                    PlusText = plusTxt,
+                    BallIcon = iconImg,
+                    InUse = false
+                };
+            }
+        }
+
+        public void ShowBallPickupFeed(int addedCount, bool hasBonus = false)
+        {
+            if (addedCount <= 0) return;
+
+            // For 1..3 balls collected, push crisp individual "+1 ⚪" entries; for larger simultaneous sweeps push "+N ⚪"
+            int pushCount = addedCount <= 3 ? addedCount : 1;
+            int labelPerPush = addedCount <= 3 ? 1 : addedCount;
+
+            for (int k = 0; k < pushCount; k++)
+            {
+                // Enforce strict maximum of 5 stacked rows: remove oldest at bottom immediately!
+                if (activePickupFeed.Count >= MaxPickupFeedRows)
+                {
+                    var oldest = activePickupFeed[0];
+                    activePickupFeed.RemoveAt(0);
+                    oldest.InUse = false;
+                    if (oldest.Root != null) oldest.Root.SetActive(false);
+                }
+
+                PickupFeedSlot slot = null;
+                for (int i = 0; i < pickupFeedPool.Length; i++)
+                {
+                    if (pickupFeedPool[i] != null && !pickupFeedPool[i].InUse)
+                    {
+                        slot = pickupFeedPool[i];
+                        break;
+                    }
+                }
+                if (slot == null) return;
+
+                // Newest item spawns one step ABOVE existing rows!
+                float spawnY = PickupFeedBaseY + activePickupFeed.Count * PickupFeedRowSpacing;
+                slot.InUse = true;
+                slot.Age = 0f;
+                slot.CurrentY = spawnY - 8f;
+                slot.PlusText.text = $"+{labelPerPush}";
+                slot.PlusText.color = (hasBonus && k == pushCount - 1) ? new Color(1.0f, 0.88f, 0.28f, 1f) : Color.white;
+                slot.Group.alpha = 1f;
+                slot.Rt.anchoredPosition = new Vector2(PickupFeedBaseX, slot.CurrentY);
+                slot.Rt.localScale = new Vector3(0.70f, 0.70f, 1f);
+                slot.Root.SetActive(true);
+                activePickupFeed.Add(slot);
+            }
+        }
+
+        private void UpdatePickupFeed(float dt, bool allowVisible)
+        {
+            if (activePickupFeed.Count == 0) return;
+
+            // Remove expired rows first
+            for (int i = activePickupFeed.Count - 1; i >= 0; i--)
+            {
+                var s = activePickupFeed[i];
+                s.Age += dt;
+                if (s.Age >= PickupFeedLifetime || !allowVisible)
+                {
+                    s.InUse = false;
+                    if (s.Root != null) s.Root.SetActive(false);
+                    activePickupFeed.RemoveAt(i);
+                }
+            }
+
+            int count = activePickupFeed.Count;
+            float smooth = 1f - Mathf.Exp(-18f * dt);
+
+            // Stack upward above Toplama Kapasitesi: index 0 (oldest) at bottom, newest ALWAYS one step higher (+32px each)!
+            for (int i = 0; i < count; i++)
+            {
+                var s = activePickupFeed[i];
+                float targetY = PickupFeedBaseY + i * PickupFeedRowSpacing;
+
+                // Smooth fade-out near end of short lifetime
+                if (s.Age > PickupFeedFadeStart)
+                {
+                    float fadeT = Mathf.Clamp01((s.Age - PickupFeedFadeStart) / (PickupFeedLifetime - PickupFeedFadeStart));
+                    s.Group.alpha = 1f - fadeT * fadeT;
+                }
+                else
+                {
+                    s.Group.alpha = 1f;
+                }
+
+                s.CurrentY = Mathf.Lerp(s.CurrentY, targetY, smooth);
+                s.Rt.anchoredPosition = new Vector2(PickupFeedBaseX, s.CurrentY);
+
+                // Snappy pop-in scale punch over first 0.13s
+                float sc = 1f;
+                if (s.Age < 0.06f)
+                {
+                    sc = Mathf.Lerp(0.70f, 1.15f, s.Age / 0.06f);
+                }
+                else if (s.Age < 0.13f)
+                {
+                    sc = Mathf.Lerp(1.15f, 1.00f, (s.Age - 0.06f) / 0.07f);
+                }
+                s.Rt.localScale = new Vector3(sc, sc, 1f);
+            }
         }
 
         public void SetBallPickupPrompt(bool visible, string keyLabel = "E", string actionLabel = "TOPLA", bool warnTint = false)
@@ -377,8 +679,8 @@ namespace GolfPrototype
             }
             if (ballPromptRt != null)
             {
-                float w = Mathf.Clamp(64f + actionLabel.Length * 13.5f, 136f, 270f);
-                ballPromptRt.sizeDelta = new Vector2(w, 40f);
+                float w = Mathf.Clamp(72f + actionLabel.Length * 14.5f, 150f, 380f);
+                ballPromptRt.sizeDelta = new Vector2(w, 52f);
             }
         }
 
@@ -492,7 +794,7 @@ namespace GolfPrototype
 
             // Bold Golden + White Counter Text
             globalBallsText = CreateStyledText(pill.transform, "GoalText",
-                "<color=#F6CA2E>0</color> <color=#FFFFFF>/ 100,000</color>",
+                "<color=#F6CA2E>0</color> <color=#FFFFFF>/ 10.000</color>",
                 40, true, TextAnchor.MiddleCenter, Color.white);
             globalBallsText.supportRichText = true;
             SetRect(globalBallsText.rectTransform, new Vector2(0, 0), new Vector2(1, 1), new Vector2(0.5f, 0.5f), Vector2.zero, Vector2.zero);
@@ -586,16 +888,17 @@ namespace GolfPrototype
         }
 
         // ---------------------------------------------------------------------
-        // 4. BOTTOM-LEFT: SPRINT INDICATOR (🏃 [Shift])
+        // 4. BOTTOM-LEFT: STAMINA / FATIGUE CIRCLE (Shift keycap removed!)
         // ---------------------------------------------------------------------
         private void BuildBottomLeftSprintWidget(Transform root)
         {
             var holder = new GameObject("BottomLeftSprint");
+            sprintWidgetRoot = holder;
             holder.transform.SetParent(root, false);
             var hRt = holder.AddComponent<RectTransform>();
             hRt.anchorMin = hRt.anchorMax = hRt.pivot = new Vector2(0, 0);
             hRt.anchoredPosition = new Vector2(26, 24);
-            hRt.sizeDelta = new Vector2(196, 82);
+            hRt.sizeDelta = new Vector2(120, 108);
 
             // Circular dark running badge
             var circleObj = new GameObject("SprintCircle");
@@ -604,26 +907,133 @@ namespace GolfPrototype
             sprintCircleImg.sprite = spCircleDark;
             sprintCircleImg.raycastTarget = false;
             var cRt = sprintCircleImg.rectTransform;
-            cRt.anchorMin = cRt.anchorMax = cRt.pivot = new Vector2(0, 0.5f);
+            cRt.anchorMin = cRt.anchorMax = cRt.pivot = new Vector2(0, 0);
             cRt.anchoredPosition = new Vector2(0, 0);
-            cRt.sizeDelta = new Vector2(80, 80);
+            cRt.sizeDelta = new Vector2(82, 82);
+
+            // Live 360-degree stamina ring around the circle border
+            var ringObj = new GameObject("StaminaRing");
+            ringObj.transform.SetParent(circleObj.transform, false);
+            staminaRingFill = ringObj.AddComponent<Image>();
+            staminaRingFill.sprite = spStaminaRing;
+            staminaRingFill.type = Image.Type.Filled;
+            staminaRingFill.fillMethod = Image.FillMethod.Radial360;
+            staminaRingFill.fillOrigin = (int)Image.Origin360.Top;
+            staminaRingFill.fillClockwise = true;
+            staminaRingFill.fillAmount = 1f;
+            staminaRingFill.color = new Color(0.38f, 0.92f, 0.42f, 0.90f);
+            staminaRingFill.raycastTarget = false;
+            Stretch(staminaRingFill.rectTransform, new Vector2(-4, -4), new Vector2(4, 4));
 
             sprintGlyphImg = CreateIconImage(circleObj.transform, "SprintGlyph", LoadIcon("UI/Icons/icon_sprint"),
                 new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f),
-                Vector2.zero, new Vector2(46, 46), Color.white);
+                Vector2.zero, new Vector2(44, 44), Color.white);
 
-            // [Shift] Keycap next to circle
-            var cap = CreateSlicedPanel(holder.transform, "ShiftKeycap", spKeycap,
-                new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(0, 0.5f),
-                new Vector2(92, 0), new Vector2(94, 44));
-            shiftCapBg = cap.GetComponent<Image>();
-
-            var capTxt = CreateStyledText(cap.transform, "ShiftTxt", "Shift", 22, true, TextAnchor.MiddleCenter, Color.white);
-            Stretch(capTxt.rectTransform, Vector2.zero, Vector2.zero);
+            // Subtle "YORGUN" status tag shown ONLY while character is exhausted
+            fatiguedLabelText = CreateStyledText(holder.transform, "FatiguedTag", "YORGUN", 17, true, TextAnchor.MiddleCenter, new Color(1.0f, 0.44f, 0.34f, 1f));
+            var fRt = fatiguedLabelText.rectTransform;
+            fRt.anchorMin = fRt.anchorMax = fRt.pivot = new Vector2(0, 0);
+            fRt.anchoredPosition = new Vector2(0, 86);
+            fRt.sizeDelta = new Vector2(82, 22);
+            fatiguedLabelText.gameObject.SetActive(false);
         }
 
         // ---------------------------------------------------------------------
-        // 5. BOTTOM-CENTER: 3-SLOT HOTBAR ([1], [2], [3 🔒])
+        // 4B. BOTTOM-LEFT: GOLF CART SPEED & 6-SEGMENT FUEL HUD (NO BACKGROUND BOX!)
+        // ---------------------------------------------------------------------
+        private void BuildBottomLeftCartWidget(Transform root)
+        {
+            cartHudRoot = new GameObject("BottomLeftCartHud");
+            cartHudRoot.transform.SetParent(root, false);
+            var hRt = cartHudRoot.AddComponent<RectTransform>();
+            hRt.anchorMin = hRt.anchorMax = hRt.pivot = new Vector2(0, 0);
+            hRt.anchoredPosition = new Vector2(30f, 24f);
+            hRt.sizeDelta = new Vector2(254f, 122f);
+
+            // Geometry constants: Pump icon at x=0..30, 6 slanted segments fuse seamlessly at x=38..247 -> centerX = 142.5
+            const float barStartX = 38f;
+            const float segW = 42f;
+            const float segH = 22f;
+            const float segStepX = 33.4f;
+            const float barTotalW = segStepX * (FuelSegmentCount - 1) + segW;
+            const float barCenterX = barStartX + barTotalW * 0.5f;
+
+            // 1) Large shadowed Speed Number + small "km/h" with clean breathing space above the 6-segment fuel bar
+            var speedRow = new GameObject("SpeedRow");
+            speedRow.transform.SetParent(cartHudRoot.transform, false);
+            var sRt = speedRow.AddComponent<RectTransform>();
+            sRt.anchorMin = sRt.anchorMax = new Vector2(0, 0);
+            sRt.pivot = new Vector2(0.5f, 0f);
+            sRt.anchoredPosition = new Vector2(barCenterX, 44f);
+            sRt.sizeDelta = new Vector2(barTotalW + 24f, 74f);
+
+            var hlg = speedRow.AddComponent<HorizontalLayoutGroup>();
+            hlg.childAlignment = TextAnchor.LowerCenter;
+            hlg.spacing = 6f;
+            hlg.childControlWidth = true;
+            hlg.childControlHeight = false;
+            hlg.childForceExpandWidth = false;
+            hlg.childForceExpandHeight = false;
+
+            cartSpeedText = CreateStyledText(speedRow.transform, "SpeedValue", "0", 64, true, TextAnchor.LowerCenter, Color.white, true);
+            cartSpeedText.rectTransform.sizeDelta = new Vector2(0f, 74f);
+            var spdOutline = cartSpeedText.gameObject.AddComponent<Outline>();
+            spdOutline.effectColor = new Color(0.05f, 0.08f, 0.04f, 0.68f);
+            spdOutline.effectDistance = new Vector2(1.8f, -1.8f);
+            var spdShadow = cartSpeedText.GetComponent<Shadow>();
+            if (spdShadow != null)
+            {
+                spdShadow.effectColor = new Color(0f, 0f, 0f, 0.55f);
+                spdShadow.effectDistance = new Vector2(2.2f, -2.6f);
+            }
+
+            var unitText = CreateStyledText(speedRow.transform, "SpeedUnit", "km/h", 18, true, TextAnchor.MiddleLeft, new Color(0.96f, 0.98f, 0.96f, 0.96f), true);
+            unitText.rectTransform.sizeDelta = new Vector2(0f, 34f);
+            var unitOutline = unitText.gameObject.AddComponent<Outline>();
+            unitOutline.effectColor = new Color(0.05f, 0.08f, 0.04f, 0.52f);
+            unitOutline.effectDistance = new Vector2(1.0f, -1.0f);
+
+            // 2) Red Fuel Pump Icon on the left of the 6-segment bar
+            cartFuelPumpImg = CreateIconImage(cartHudRoot.transform, "FuelPumpIcon", LoadIcon("UI/Icons/icon_fuel"),
+                new Vector2(0, 0), new Vector2(0, 0), new Vector2(0, 0),
+                new Vector2(0f, 0f), new Vector2(30f, 30f), Color.white);
+            var pumpShadow = cartFuelPumpImg.gameObject.AddComponent<Shadow>();
+            pumpShadow.effectColor = new Color(0f, 0f, 0f, 0.42f);
+            pumpShadow.effectDistance = new Vector2(1.2f, -1.5f);
+
+            // 3) 6 Slanted Parallelogram Fuel Bar Segments
+            for (int i = 0; i < FuelSegmentCount; i++)
+            {
+                Sprite fillSp   = (i == 0) ? spFuelFillL   : (i == FuelSegmentCount - 1 ? spFuelFillR   : spFuelFillM);
+                Sprite borderSp = (i == 0) ? spFuelBorderL : (i == FuelSegmentCount - 1 ? spFuelBorderR : spFuelBorderM);
+                Vector2 segPos  = new Vector2(barStartX + i * segStepX, 4f);
+                Vector2 segSize = new Vector2(segW, segH);
+
+                var segObj = new GameObject("FuelSeg_" + (i + 1));
+                segObj.transform.SetParent(cartHudRoot.transform, false);
+                var fillImg = segObj.AddComponent<Image>();
+                fillImg.sprite = fillSp;
+                fillImg.color = new Color(0.14f, 0.90f, 0.36f, 1f);
+                fillImg.raycastTarget = false;
+                SetRect(fillImg.rectTransform, new Vector2(0, 0), new Vector2(0, 0), new Vector2(0, 0), segPos, segSize);
+                cartFuelSegFills[i] = fillImg;
+
+                var borderObj = new GameObject("Border");
+                borderObj.transform.SetParent(segObj.transform, false);
+                var borderImg = borderObj.AddComponent<Image>();
+                borderImg.sprite = borderSp;
+                borderImg.color = new Color(0.08f, 0.36f, 0.13f, 0.92f);
+                borderImg.raycastTarget = false;
+                Stretch(borderImg.rectTransform, Vector2.zero, Vector2.zero);
+                cartFuelSegBorders[i] = borderImg;
+            }
+
+            // Hidden by default; enabled ONLY while driving the Golf Cart!
+            cartHudRoot.SetActive(false);
+        }
+
+        // ---------------------------------------------------------------------
+        // 5. BOTTOM-CENTER: 3-SLOT HOTBAR ([1], [2], [3 🔒]) — Compact Sleek Sizing
         // ---------------------------------------------------------------------
         private void BuildBottomCenterHotbar(Transform root)
         {
@@ -631,11 +1041,11 @@ namespace GolfPrototype
             bar.transform.SetParent(root, false);
             var bRt = bar.AddComponent<RectTransform>();
             bRt.anchorMin = bRt.anchorMax = bRt.pivot = new Vector2(0.5f, 0);
-            bRt.anchoredPosition = new Vector2(0, 22);
-            bRt.sizeDelta = new Vector2(460, 148);
+            bRt.anchoredPosition = new Vector2(0, 18);
+            bRt.sizeDelta = new Vector2(360, 118);
 
-            float slotSize = 136f;
-            float spacing = 20f;
+            float slotSize = 106f;
+            float spacing = 14f;
             float totalW = slotSize * 3f + spacing * 2f;
             float startX = -totalW * 0.5f + slotSize * 0.5f;
 
@@ -655,25 +1065,25 @@ namespace GolfPrototype
                 // Center Tool Icon
                 var toolIcon = CreateIconImage(slotObj.transform, "ToolIcon", null,
                     new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f),
-                    new Vector2(3, -3), new Vector2(114, 114), Color.white);
+                    new Vector2(2, -2), new Vector2(84, 84), Color.white);
                 toolIcon.preserveAspect = true;
 
                 // Center Padlock Icon (for locked Slot 3!)
                 var lockIcon = CreateIconImage(slotObj.transform, "LockIcon", LoadIcon("UI/Icons/icon_lock"),
                     new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f),
-                    new Vector2(0, 4), new Vector2(58, 58), new Color(0.56f, 0.60f, 0.66f, 0.85f));
+                    new Vector2(0, 5), new Vector2(42, 42), new Color(0.56f, 0.60f, 0.66f, 0.85f));
 
                 // Subtle small gold price tag underneath lock so player knows Slot 3 unlocks with in-game coins!
                 var lockPriceTxt = CreateStyledText(slotObj.transform, "LockPrice",
-                    $"{PlayerWallet.Slot3UnlockPrice}", 16, true, TextAnchor.LowerCenter, new Color(0.96f, 0.80f, 0.28f, 0.90f));
+                    $"{PlayerWallet.Slot3UnlockPrice}", 14, true, TextAnchor.LowerCenter, new Color(0.96f, 0.80f, 0.28f, 0.90f));
                 SetRect(lockPriceTxt.rectTransform, new Vector2(0, 0), new Vector2(1, 0), new Vector2(0.5f, 0),
-                    new Vector2(0, 9), new Vector2(0, 22));
+                    new Vector2(0, 7), new Vector2(0, 20));
 
-                // Crisp White Corner Number Badge ([1], [2], [3]) — EXACT match to screenshot!
+                // Crisp White Corner Number Badge ([1], [2], [3])
                 var numBadge = CreateSlicedPanel(slotObj.transform, "NumBadge", spKeycapWhite,
                     new Vector2(0, 1), new Vector2(0, 1), new Vector2(0, 1),
-                    new Vector2(8, -8), new Vector2(34, 34));
-                var numTxt = CreateStyledText(numBadge.transform, "Num", (i + 1).ToString(), 21, true, TextAnchor.MiddleCenter, new Color(0.10f, 0.13f, 0.18f, 1f), false);
+                    new Vector2(6, -6), new Vector2(26, 26));
+                var numTxt = CreateStyledText(numBadge.transform, "Num", (i + 1).ToString(), 16, true, TextAnchor.MiddleCenter, new Color(0.10f, 0.13f, 0.18f, 1f), false);
                 Stretch(numTxt.rectTransform, Vector2.zero, Vector2.zero);
 
                 slotUis[i] = new HotbarSlotUI
@@ -704,29 +1114,29 @@ namespace GolfPrototype
         }
 
         // ---------------------------------------------------------------------
-        // 6. BOTTOM-RIGHT: TOPLAMA KAPASİTESİ CARD
+        // 6. BOTTOM-RIGHT: TOPLAMA KAPASİTESİ CARD — Compact Balanced Sizing
         // ---------------------------------------------------------------------
         private void BuildBottomRightCapacityCard(Transform root)
         {
             var card = CreateSlicedPanel(root, "BottomRightCapacity", spCardDark,
                 new Vector2(1, 0), new Vector2(1, 0), new Vector2(1, 0),
-                new Vector2(-26, 22), new Vector2(396, 114));
+                new Vector2(-22, 18), new Vector2(326, 92));
 
             // 3-Ball Pyramid Icon on Left
             CreateIconImage(card.transform, "BallsStackIcon", LoadIcon("UI/Icons/icon_balls_stack"),
                 new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(0, 0.5f),
-                new Vector2(20, 0), new Vector2(88, 88), Color.white);
+                new Vector2(16, 0), new Vector2(68, 68), Color.white);
 
             // Title "Toplama Kapasitesi"
-            var lbl = CreateStyledText(card.transform, "CapLabel", "Toplama Kapasitesi", 21, true, TextAnchor.UpperLeft, new Color(0.90f, 0.94f, 0.98f, 1f));
-            SetRect(lbl.rectTransform, new Vector2(0, 1), new Vector2(1, 1), new Vector2(0, 1), new Vector2(120, -14), new Vector2(-134, 30));
+            var lbl = CreateStyledText(card.transform, "CapLabel", "Toplama Kapasitesi", 18, true, TextAnchor.UpperLeft, new Color(0.90f, 0.94f, 0.98f, 1f));
+            SetRect(lbl.rectTransform, new Vector2(0, 1), new Vector2(1, 1), new Vector2(0, 1), new Vector2(96, -11), new Vector2(-108, 25));
 
             // Bold Golden Capacity Value ("10 / Sefer" or live "4 / 10")
             capacityValueText = CreateStyledText(card.transform, "CapValue",
-                "<color=#F6CA2E>5</color> <size=27><color=#E8EEF5>/ Sefer</color></size>",
-                42, true, TextAnchor.LowerLeft, Color.white);
+                "<color=#F6CA2E>5</color> <size=22><color=#E8EEF5>/ Sefer</color></size>",
+                34, true, TextAnchor.LowerLeft, Color.white);
             capacityValueText.supportRichText = true;
-            SetRect(capacityValueText.rectTransform, new Vector2(0, 0), new Vector2(1, 0), new Vector2(0, 0), new Vector2(120, 12), new Vector2(-134, 56));
+            SetRect(capacityValueText.rectTransform, new Vector2(0, 0), new Vector2(1, 0), new Vector2(0, 0), new Vector2(96, 10), new Vector2(-108, 44));
         }
 
         // ---------------------------------------------------------------------
@@ -869,7 +1279,7 @@ namespace GolfPrototype
                 bool selected = unlocked && wallet.activeSlotIndex == i;
 
                 ui.FrameBg.sprite = !unlocked ? spSlotLocked : (selected ? spSlotSelected : spSlotNormal);
-                ui.Root.anchoredPosition = ui.BasePos + (selected ? new Vector2(0f, 6f) : Vector2.zero);
+                ui.Root.anchoredPosition = ui.BasePos + (selected ? new Vector2(0f, 5f) : Vector2.zero);
 
                 if (ui.LockIcon != null) ui.LockIcon.gameObject.SetActive(!unlocked);
                 if (ui.LockPriceText != null) ui.LockPriceText.gameObject.SetActive(!unlocked);
@@ -886,10 +1296,7 @@ namespace GolfPrototype
                     {
                         ui.ToolIcon.sprite = LoadIcon(def.IconResource);
                         ui.ToolIcon.gameObject.SetActive(ui.ToolIcon.sprite != null);
-                        // Orient Golf Club diagonally head-bottom-left (matching Slot [1] in screenshot!)
-                        ui.ToolIcon.rectTransform.localEulerAngles = tid == ToolId.GolfClub
-                            ? new Vector3(0f, 0f, 180f)
-                            : Vector3.zero;
+                        ui.ToolIcon.rectTransform.localEulerAngles = Vector3.zero;
                     }
                     else
                     {
@@ -905,15 +1312,15 @@ namespace GolfPrototype
                 int carried = wallet.carriedBalls;
                 if (carried <= 0)
                 {
-                    capacityValueText.text = $"<color=#F6CA2E>{cap}</color> <size=27><color=#E8EEF5>/ Sefer</color></size>";
+                    capacityValueText.text = $"<color=#F6CA2E>{cap}</color> <size=22><color=#E8EEF5>/ Sefer</color></size>";
                 }
                 else if (carried >= cap)
                 {
-                    capacityValueText.text = $"<color=#52F068>{carried} / {cap}</color> <size=21><color=#FFE566>[R] Teslim</color></size>";
+                    capacityValueText.text = $"<color=#52F068>{carried} / {cap}</color> <size=16><color=#FFE566>Deliğe Bırak</color></size>";
                 }
                 else
                 {
-                    capacityValueText.text = $"<color=#F6CA2E>{carried}</color> <size=28><color=#FFFFFF>/ {cap}</color></size>";
+                    capacityValueText.text = $"<color=#F6CA2E>{carried}</color> <size=23><color=#FFFFFF>/ {cap}</color></size>";
                 }
             }
 
@@ -953,10 +1360,12 @@ namespace GolfPrototype
         // ---------------------------------------------------------------------
         public static Sprite CreateRoundedRectSprite(int size, float radius, float borderWidth, Color fillColor, Color borderColor)
         {
-            var tex = new Texture2D(size, size, TextureFormat.RGBA32, false)
+            var tex = new Texture2D(size, size, TextureFormat.RGBA32, true)
             {
-                filterMode = FilterMode.Bilinear,
-                wrapMode = TextureWrapMode.Clamp
+                filterMode = FilterMode.Trilinear,
+                wrapMode = TextureWrapMode.Clamp,
+                mipMapBias = -0.35f,
+                anisoLevel = 4
             };
 
             Color[] pixels = new Color[size * size];
@@ -1002,7 +1411,7 @@ namespace GolfPrototype
             }
 
             tex.SetPixels(pixels);
-            tex.Apply(false, false);
+            tex.Apply(true, false);
 
             int b = Mathf.CeilToInt(radius + borderWidth + 2f);
             b = Mathf.Min(b, size / 2 - 1);
@@ -1012,10 +1421,12 @@ namespace GolfPrototype
 
         public static Sprite CreateCircleSprite(int size, float borderWidth, Color fillColor, Color borderColor)
         {
-            var tex = new Texture2D(size, size, TextureFormat.RGBA32, false)
+            var tex = new Texture2D(size, size, TextureFormat.RGBA32, true)
             {
-                filterMode = FilterMode.Bilinear,
-                wrapMode = TextureWrapMode.Clamp
+                filterMode = FilterMode.Trilinear,
+                wrapMode = TextureWrapMode.Clamp,
+                mipMapBias = -0.35f,
+                anisoLevel = 4
             };
 
             Color[] pixels = new Color[size * size];
@@ -1042,8 +1453,73 @@ namespace GolfPrototype
             }
 
             tex.SetPixels(pixels);
-            tex.Apply(false, false);
+            tex.Apply(true, false);
             return Sprite.Create(tex, new Rect(0, 0, size, size), new Vector2(0.5f, 0.5f), 100f);
+        }
+
+        public static Sprite CreateSlantedSegmentSprite(
+            int width, int height, float skewPx, float cornerRadius, float borderWidth,
+            bool roundLeft, bool roundRight, bool isFillOnly)
+        {
+            var tex = new Texture2D(width, height, TextureFormat.RGBA32, true)
+            {
+                filterMode = FilterMode.Trilinear,
+                wrapMode = TextureWrapMode.Clamp,
+                mipMapBias = -0.35f,
+                anisoLevel = 4
+            };
+
+            Color[] pixels = new Color[width * height];
+            float halfW = width * 0.5f;
+            float halfH = height * 0.5f;
+            float hx = (width - skewPx) * 0.5f - 2.5f;
+            float hy = halfH - 2.5f;
+            float slantScale = Mathf.Cos(Mathf.Atan2(skewPx, height));
+
+            for (int y = 0; y < height; y++)
+            {
+                float py = (y + 0.5f) - halfH;
+                float ny = py / halfH; // -1 (bottom) -> +1 (top)
+                float shiftX = ny * (skewPx * 0.5f);
+                float vGrad = 0.88f + 0.12f * (y / (float)(height - 1));
+
+                for (int x = 0; x < width; x++)
+                {
+                    float px = (x + 0.5f) - halfW;
+                    float ux = px - shiftX;
+
+                    float r = (ux < 0f) ? (roundLeft ? cornerRadius : 1.2f) : (roundRight ? cornerRadius : 1.2f);
+                    float qx = Mathf.Abs(ux) - (hx - r);
+                    float qy = Mathf.Abs(py) - (hy - r);
+                    float dist = (Mathf.Sqrt(Mathf.Max(qx, 0f) * Mathf.Max(qx, 0f) + Mathf.Max(qy, 0f) * Mathf.Max(qy, 0f))
+                                  + Mathf.Min(Mathf.Max(qx, qy), 0f) - r) * slantScale;
+
+                    float outerA = Mathf.Clamp01(0.5f - dist);
+                    if (outerA <= 0.001f)
+                    {
+                        pixels[y * width + x] = Color.clear;
+                        continue;
+                    }
+
+                    float innerA = Mathf.Clamp01(0.5f - (dist + borderWidth));
+                    if (isFillOnly)
+                    {
+                        // Subtle crisp glossy interior fill (tucks cleanly under the border ring!)
+                        float fillA = Mathf.Clamp01(0.5f - (dist + borderWidth * 0.45f));
+                        pixels[y * width + x] = fillA > 0.001f ? new Color(vGrad, vGrad, vGrad, fillA) : Color.clear;
+                    }
+                    else
+                    {
+                        // Crisp anti-aliased slanted frame ring only (interior stays transparent for tintable fill!)
+                        float ringA = Mathf.Clamp01(outerA - innerA);
+                        pixels[y * width + x] = ringA > 0.001f ? new Color(1f, 1f, 1f, ringA) : Color.clear;
+                    }
+                }
+            }
+
+            tex.SetPixels(pixels);
+            tex.Apply(true, false);
+            return Sprite.Create(tex, new Rect(0, 0, width, height), new Vector2(0.5f, 0.5f), 100f);
         }
 
         // ---------------------------------------------------------------------

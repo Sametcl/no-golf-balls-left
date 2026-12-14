@@ -113,6 +113,14 @@ namespace GolfPrototype
         private bool _bodyRestCaptured;
         private float _wheelbase = 2.4f;
         private float _trackWidth = 1.2f;
+        private bool _hasCartController;
+
+        /// <summary>
+        /// Smoothed suspension pitch/roll (degrees) exposed for unified cabin controllers
+        /// so Cart_Body, Steering_Pivot, Seat_Driver, and the seated driver tilt together as one rigid cabin.
+        /// </summary>
+        public float CurrentSuspensionPitchDeg { get; private set; }
+        public float CurrentSuspensionRollDeg { get; private set; }
 
         // Stationary sleep cache (tracks both root & visual slope frame!)
         private Transform _visualFrame;
@@ -125,6 +133,7 @@ namespace GolfPrototype
 
         private void Awake()
         {
+            _hasCartController = GetComponent<GolfCartController>() != null;
             EnsureSetup();
             CaptureRestState();
         }
@@ -466,15 +475,32 @@ namespace GolfPrototype
                 rollDeg  = Mathf.Clamp(rollDeg, -maxBodyTiltAngle, maxBodyTiltAngle);
 
                 float bodyT = 1f - Mathf.Exp(-bodyTiltSmoothSpeed * dt);
-                Quaternion targetRot = _bodyRestLocalRot * Quaternion.Euler(pitchDeg, 0f, rollDeg);
-                bodyVisualTransform.localRotation = Quaternion.Slerp(bodyVisualTransform.localRotation, targetRot, bodyT);
+                CurrentSuspensionPitchDeg = Mathf.Lerp(CurrentSuspensionPitchDeg, pitchDeg, bodyT);
+                CurrentSuspensionRollDeg  = Mathf.Lerp(CurrentSuspensionRollDeg,  rollDeg,  bodyT);
 
-                Vector3 targetPos = _bodyRestLocalPos + new Vector3(0f, meanOff * bodyHeaveStrength, 0f);
-                bodyVisualTransform.localPosition = Vector3.Lerp(bodyVisualTransform.localPosition, targetPos, bodyT);
-
-                if (Quaternion.Angle(bodyVisualTransform.localRotation, targetRot) > 0.05f)
+                // When GolfCartController manages the unified visualModel cabin (Cart_Body + Steering_Pivot + Seat + Driver),
+                // let GolfCartController apply these angles to the whole cabin so Cart_Body NEVER shears into the seated driver!
+                if (!_hasCartController)
                 {
-                    allSettled = false;
+                    Quaternion targetRot = _bodyRestLocalRot * Quaternion.Euler(pitchDeg, 0f, rollDeg);
+                    bodyVisualTransform.localRotation = Quaternion.Slerp(bodyVisualTransform.localRotation, targetRot, bodyT);
+
+                    Vector3 targetPos = _bodyRestLocalPos + new Vector3(0f, meanOff * bodyHeaveStrength, 0f);
+                    bodyVisualTransform.localPosition = Vector3.Lerp(bodyVisualTransform.localPosition, targetPos, bodyT);
+
+                    if (Quaternion.Angle(bodyVisualTransform.localRotation, targetRot) > 0.05f)
+                    {
+                        allSettled = false;
+                    }
+                }
+                else
+                {
+                    bodyVisualTransform.localRotation = _bodyRestLocalRot;
+                    bodyVisualTransform.localPosition = _bodyRestLocalPos;
+                    if (Mathf.Abs(CurrentSuspensionPitchDeg - pitchDeg) > 0.05f || Mathf.Abs(CurrentSuspensionRollDeg - rollDeg) > 0.05f)
+                    {
+                        allSettled = false;
+                    }
                 }
             }
 

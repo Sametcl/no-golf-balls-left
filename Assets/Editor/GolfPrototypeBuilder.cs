@@ -22,8 +22,11 @@ public static class GolfPrototypeBuilder
     private const string UserStoreTexFolder = "Assets/Models/UserExports/textures";
     private const string PlayerAnimatorPath = "Assets/Animations/GolfPlayerAnimator.controller";
     private const string SceneOutputPath = "Assets/Scenes/GolfPrototype.unity";
-    private const string AutoBuildVersionKey = "GolfPrototype_LargerGolfBalls_V90";
+    private const string AutoBuildVersionKey = "GolfPrototype_TenThousandInstancedBalls_V103";
     private const string ToolsFolder = "Assets/Models/Tools";
+    private const string GolfBallFbxPath = "Assets/Models/GolfBall/GolfBallLowPoly.fbx";
+    private const string GolfBallNormalPath = "Assets/Models/GolfBall/Textures/NormalGolf.png";
+    private const string Ground033Folder = "Assets/Models/Textures/Ground033";
     private const string HudIconsFolder = "Assets/Resources/UI/Icons";
 
     private const string ShoreLinePresetMatPath = "Assets/HardArtcore/ShoreLine/Materials/Presets/Water_Tropical.mat";
@@ -307,6 +310,15 @@ public static class GolfPrototypeBuilder
                             changed = true;
                         }
                     }
+                    else if (IsBunkerSandMaterialName(mName))
+                    {
+                        var sandMat = GetOrCreateStylizedBunkerSandMat(mats[i]);
+                        if (sandMat != null)
+                        {
+                            mats[i] = sandMat;
+                            changed = true;
+                        }
+                    }
                 }
                 if (changed) rend.sharedMaterials = mats;
             }
@@ -323,6 +335,30 @@ public static class GolfPrototypeBuilder
                 continue;
             }
 
+            // Invisible smooth arched bridge collision meshes (Bridge_01_SmoothCol, Bridge_02_SmoothCol):
+            // Renderers hidden, silky-smooth MeshCollider on Ground layer -> ZERO plank-step cart jitter!
+            if (lower.Contains("smoothcol"))
+            {
+                if (rend != null)
+                {
+                    rend.enabled = false;
+                    rend.shadowCastingMode = ShadowCastingMode.Off;
+                    rend.receiveShadows = false;
+                }
+                int gLayer = EnsureBoundaryLayer("Ground", 10);
+                if (gLayer >= 0) child.gameObject.layer = gLayer;
+                var smc = child.gameObject.AddComponent<MeshCollider>();
+                smc.sharedMesh = mf.sharedMesh;
+                continue;
+            }
+
+            // Visual wooden plank bridges (Bridge_Timber_Arch_01/02): keep purely visual (casts wood shadows)
+            // because Bridge_*_SmoothCol handles smooth collision without individual plank-edge jitter!
+            if (lower.Contains("bridge_timber_arch"))
+            {
+                continue;
+            }
+
             // Walkable core terrain, bunkers, cup, bridges, shop, paths, courtyard, perimeter fences, cave & ALL rocks: exact MeshCollider
             if (lower.Contains("ground_fairway") || lower.Contains("bunker") || lower.Contains("cup") ||
                 lower.Contains("bridge") || lower.Contains("shop_architecture") ||
@@ -332,8 +368,9 @@ public static class GolfPrototypeBuilder
                 lower.Contains("cave_rock") || lower.Contains("cave_rough") || lower.Contains("cave_riverbed") ||
                 lower.Contains("merged_rocks"))
             {
-                if (lower.Contains("perimeter_fence") && rend != null)
+                if ((lower.Contains("perimeter_fence") || lower.Contains("bunker")) && rend != null)
                 {
+                    // Bunkers still RECEIVE shadows from trees/player/cart/balls, but NEVER self-shadow their own bowl into black!
                     rend.shadowCastingMode = ShadowCastingMode.Off;
                 }
                 // Assign drivable ground, paths, cave roof, riverbed & bridges to dedicated "Ground" layer for clean wheel raycasting!
@@ -493,8 +530,12 @@ public static class GolfPrototypeBuilder
         // ------------------------------------------------------------------
         ConfigureHudIconSprites();
 
+        LoadOrBuildGolfBallAssets(out Mesh customGolfBallMesh, out Material customGolfBallMat);
+
         var toolCtrl = playerObj.AddComponent<PlayerToolController>();
         toolCtrl.fpsController       = fps;
+        toolCtrl.customBallMesh      = customGolfBallMesh;
+        toolCtrl.customBallMaterial  = customGolfBallMat;
         toolCtrl.prefabGolfClub      = LoadToolFbxAsset($"{ToolsFolder}/Tool_00_GolfClub.fbx");
         toolCtrl.prefabGrabber       = LoadToolFbxAsset($"{ToolsFolder}/Tool_01_Grabber.fbx");
         toolCtrl.prefabBeltPouch     = LoadToolFbxAsset($"{ToolsFolder}/Tool_01_BeltPouch.fbx");
@@ -504,7 +545,13 @@ public static class GolfPrototypeBuilder
 
         var ballMgrObj = new GameObject("GolfBallFieldManager");
         var ballMgr = ballMgrObj.AddComponent<GolfBallFieldManager>();
-        ballMgr.ballVisualRadius = 0.078f;
+        ballMgr.landBallCount      = 9100;
+        ballMgr.waterBallCount     = 900;
+        ballMgr.ballVisualRadius   = 0.078f;
+        ballMgr.lod0Distance       = 24f;
+        ballMgr.maxRenderDistance  = 165f;
+        ballMgr.customBallMesh     = customGolfBallMesh;
+        ballMgr.customBallMaterial = customGolfBallMat;
 
         var shopMgrObj = new GameObject("ShopManager");
         var wallet = shopMgrObj.AddComponent<PlayerWallet>();
@@ -1823,6 +1870,46 @@ public static class GolfPrototypeBuilder
         return lower.Contains("env_path_gravel") || lower.Contains("env_path_track") || lower.Contains("env_path_edge");
     }
 
+    private static void LoadGround033PathTextures(
+        out Texture2D colorTex, out Texture2D normalTex, out Texture2D aoTex, out Texture2D roughTex)
+    {
+        string pColor = $"{Ground033Folder}/Ground033_1K-JPG_Color.jpg";
+        string pNorm  = $"{Ground033Folder}/Ground033_1K-JPG_NormalGL.jpg";
+        string pAo    = $"{Ground033Folder}/Ground033_1K-JPG_AmbientOcclusion.jpg";
+        string pRough = $"{Ground033Folder}/Ground033_1K-JPG_Roughness.jpg";
+
+        colorTex  = ConfigureAndLoadPbrTexture(pColor, false, true);
+        normalTex = ConfigureAndLoadPbrTexture(pNorm,  true,  false);
+        aoTex     = ConfigureAndLoadPbrTexture(pAo,    false, false);
+        roughTex  = ConfigureAndLoadPbrTexture(pRough, false, false);
+    }
+
+    private static Texture2D ConfigureAndLoadPbrTexture(string path, bool isNormalMap, bool isSRGB)
+    {
+        if (AssetImporter.GetAtPath(path) == null)
+        {
+            AssetDatabase.ImportAsset(path, ImportAssetOptions.ForceSynchronousImport);
+        }
+
+        var ti = AssetImporter.GetAtPath(path) as TextureImporter;
+        if (ti != null)
+        {
+            bool dirty = false;
+            var targetType = isNormalMap ? TextureImporterType.NormalMap : TextureImporterType.Default;
+            if (ti.textureType != targetType) { ti.textureType = targetType; dirty = true; }
+            if (!isNormalMap && ti.sRGBTexture != isSRGB) { ti.sRGBTexture = isSRGB; dirty = true; }
+            if (ti.wrapMode != TextureWrapMode.Repeat) { ti.wrapMode = TextureWrapMode.Repeat; dirty = true; }
+            if (!ti.mipmapEnabled) { ti.mipmapEnabled = true; dirty = true; }
+            if (ti.mipmapFilter != TextureImporterMipFilter.KaiserFilter) { ti.mipmapFilter = TextureImporterMipFilter.KaiserFilter; dirty = true; }
+            if (ti.filterMode != FilterMode.Trilinear) { ti.filterMode = FilterMode.Trilinear; dirty = true; }
+            if (ti.anisoLevel != 16) { ti.anisoLevel = 16; dirty = true; }
+            if (ti.textureCompression != TextureImporterCompression.CompressedHQ) { ti.textureCompression = TextureImporterCompression.CompressedHQ; dirty = true; }
+            if (dirty) ti.SaveAndReimport();
+        }
+
+        return AssetDatabase.LoadAssetAtPath<Texture2D>(path);
+    }
+
     private static Material GetOrCreateStylizedPathDirtMat(Material sourceMat)
     {
         if (sourceMat == null) return null;
@@ -1837,9 +1924,9 @@ public static class GolfPrototypeBuilder
         string safeFile = cleanName.Replace('.', '_').Replace(' ', '_');
         string matPath = $"Assets/Materials/CustomMap/Path_{safeFile}.mat";
 
-        Color baseCol = new Color(0.76f, 0.61f, 0.41f, 1f);
-        if (sourceMat.HasProperty("_BaseColor")) baseCol = sourceMat.GetColor("_BaseColor");
-        else if (sourceMat.HasProperty("_Color")) baseCol = sourceMat.GetColor("_Color");
+        // Bright, clean, warm sunlit Ground033 sandy path material (matching Turf edge blend tint 1-to-1 -> ZERO seam!)
+        Color tintCol = new Color(1.14f, 1.11f, 1.04f, 1f);
+        float bumpScale = 0.45f;
 
         var mat = AssetDatabase.LoadAssetAtPath<Material>(matPath);
         if (mat == null)
@@ -1852,17 +1939,85 @@ public static class GolfPrototypeBuilder
             mat.shader = pathShader;
         }
 
-        mat.SetColor("_BaseColor", baseCol);
-        mat.SetColor("_LightPatchTint", new Color(1.09f, 1.07f, 0.99f, 1f));
-        mat.SetColor("_DarkPatchTint",  new Color(0.87f, 0.84f, 0.80f, 1f));
-        mat.SetFloat("_MacroScale", 0.055f);
-        mat.SetFloat("_MacroStrength", 0.14f);
-        mat.SetFloat("_GrainScale", 0.85f);
-        mat.SetFloat("_GrainStrength", 0.08f);
+        LoadGround033PathTextures(out Texture2D colorTex, out Texture2D normalTex, out Texture2D aoTex, out Texture2D roughTex);
+
+        mat.SetColor("_BaseColor", tintCol);
+        if (colorTex != null)  mat.SetTexture("_BaseMap", colorTex);
+        if (normalTex != null) mat.SetTexture("_BumpMap", normalTex);
+        if (aoTex != null)     mat.SetTexture("_OcclusionMap", aoTex);
+        if (roughTex != null)  mat.SetTexture("_RoughnessMap", roughTex);
+
+        mat.SetFloat("_BumpScale", bumpScale);
+        mat.SetFloat("_OcclusionStrength", 0.26f);
+        mat.SetFloat("_SmoothnessScale", 0.22f);
+        mat.SetFloat("_TileScale", 0.36f);
+        mat.SetFloat("_MacroScale", 0.045f);
+        mat.SetFloat("_MacroStrength", 0.12f);
         mat.enableInstancing = true;
 
         Texture2D noiseTex = GetOrCreateTurfDetailNoiseTex();
         if (noiseTex != null) mat.SetTexture("_DetailNoiseTex", noiseTex);
+
+        EditorUtility.SetDirty(mat);
+        return mat;
+    }
+
+    private static bool IsBunkerSandMaterialName(string matName)
+    {
+        if (string.IsNullOrEmpty(matName)) return false;
+        string lower = matName.ToLowerInvariant();
+        return lower.Contains("bunker_sand");
+    }
+
+    private static Material GetOrCreateStylizedBunkerSandMat(Material sourceMat)
+    {
+        if (sourceMat == null) return null;
+        Shader sandShader = Shader.Find("Custom/URP_StylizedBunkerSand");
+        if (sandShader == null)
+        {
+            Debug.LogError("[GolfPrototypeBuilder] Custom/URP_StylizedBunkerSand shader bulunamadı veya derlenemedi!");
+            return null;
+        }
+
+        EnsureFolder("Assets", "Materials");
+        EnsureFolder("Assets/Materials", "CustomMap");
+
+        string cleanName = sourceMat.name.Replace(" (Instance)", "").Trim();
+        if (cleanName.StartsWith("Sand_")) cleanName = cleanName.Substring(5);
+        string safeFile = cleanName.Replace('.', '_').Replace(' ', '_');
+        string matPath = $"Assets/Materials/CustomMap/Sand_{safeFile}.mat";
+
+        // Vibrant warm sunlit golden-yellow bunker sand (never muddy brown or dark grey in concave bowls!)
+        Color baseCol = new Color(0.96f, 0.85f, 0.56f, 1f);
+
+        var mat = AssetDatabase.LoadAssetAtPath<Material>(matPath);
+        if (mat == null)
+        {
+            mat = new Material(sandShader) { name = $"Sand_{cleanName}" };
+            AssetDatabase.CreateAsset(mat, matPath);
+        }
+        else if (mat.shader != sandShader)
+        {
+            mat.shader = sandShader;
+        }
+
+        mat.SetColor("_BaseColor", baseCol);
+        mat.SetColor("_WarmPatchTint", new Color(1.06f, 1.04f, 0.96f, 1f));
+        mat.SetColor("_CoolPatchTint", new Color(0.92f, 0.88f, 0.78f, 1f));
+        mat.SetFloat("_MacroScale", 0.048f);
+        mat.SetFloat("_MacroStrength", 0.14f);
+        mat.SetFloat("_ClumpStrength", 0.10f);
+        mat.SetFloat("_RakeScale", 2.6f);
+        mat.SetFloat("_RakeStrength", 0.045f);
+        mat.SetFloat("_GrainScale", 0.68f);
+        mat.SetFloat("_GrainStrength", 0.14f);
+        mat.SetFloat("_GrainNormalStrength", 0.16f);
+        mat.SetFloat("_Smoothness", 0.11f);
+        mat.enableInstancing = true;
+
+        Texture2D noiseTex = GetOrCreateTurfDetailNoiseTex();
+        if (noiseTex != null && mat.HasProperty("_DetailNoiseTex"))
+            mat.SetTexture("_DetailNoiseTex", noiseTex);
 
         EditorUtility.SetDirty(mat);
         return mat;
@@ -1886,7 +2041,11 @@ public static class GolfPrototypeBuilder
     {
         if (sourceMat == null) return null;
         Shader turfShader = Shader.Find("Custom/URP_StylizedGolfTurf");
-        if (turfShader == null) return null;
+        if (turfShader == null)
+        {
+            Debug.LogError("[GolfPrototypeBuilder] Custom/URP_StylizedGolfTurf shader bulunamadı veya derlenemedi!");
+            return null;
+        }
 
         EnsureFolder("Assets", "Materials");
         EnsureFolder("Assets/Materials", "CustomMap");
@@ -1918,6 +2077,20 @@ public static class GolfPrototypeBuilder
         Texture2D turfNoiseTex = GetOrCreateTurfDetailNoiseTex();
         if (turfNoiseTex != null && mat.HasProperty("_DetailNoiseTex"))
             mat.SetTexture("_DetailNoiseTex", turfNoiseTex);
+
+        // Wire exact Ground033 PBR maps + matching bright light-sand scale/tint into turf shader for seamless organic road-edge blending!
+        LoadGround033PathTextures(out Texture2D pCol, out Texture2D pNorm, out Texture2D pAo, out Texture2D pRough);
+        if (mat.HasProperty("_PathTint"))              mat.SetColor("_PathTint", new Color(1.14f, 1.11f, 1.04f, 1f));
+        if (pCol != null && mat.HasProperty("_PathBaseMap"))       mat.SetTexture("_PathBaseMap", pCol);
+        if (pNorm != null && mat.HasProperty("_PathBumpMap"))      mat.SetTexture("_PathBumpMap", pNorm);
+        if (pAo != null && mat.HasProperty("_PathOcclusionMap"))   mat.SetTexture("_PathOcclusionMap", pAo);
+        if (pRough != null && mat.HasProperty("_PathRoughnessMap")) mat.SetTexture("_PathRoughnessMap", pRough);
+        if (mat.HasProperty("_PathBumpScale"))         mat.SetFloat("_PathBumpScale", 0.45f);
+        if (mat.HasProperty("_PathOcclusionStrength")) mat.SetFloat("_PathOcclusionStrength", 0.26f);
+        if (mat.HasProperty("_PathSmoothnessScale"))   mat.SetFloat("_PathSmoothnessScale", 0.22f);
+        if (mat.HasProperty("_PathTileScale"))         mat.SetFloat("_PathTileScale", 0.36f);
+        if (mat.HasProperty("_PathMacroScale"))        mat.SetFloat("_PathMacroScale", 0.045f);
+        if (mat.HasProperty("_PathMacroStrength"))     mat.SetFloat("_PathMacroStrength", 0.12f);
 
         if (lower.StartsWith("green_"))
         {
@@ -2754,14 +2927,113 @@ public static class GolfPrototypeBuilder
             string p = AssetDatabase.GUIDToAssetPath(guid);
             var ti = AssetImporter.GetAtPath(p) as TextureImporter;
             if (ti == null) continue;
+            if (ApplyCrispHudIconImportSettings(ti)) ti.SaveAndReimport();
+        }
+    }
+
+    public static bool ApplyCrispHudIconImportSettings(TextureImporter ti)
+    {
+        if (ti == null) return false;
+        bool dirty = false;
+        if (ti.textureType != TextureImporterType.Sprite) { ti.textureType = TextureImporterType.Sprite; dirty = true; }
+        if (ti.spriteImportMode != SpriteImportMode.Single) { ti.spriteImportMode = SpriteImportMode.Single; dirty = true; }
+        if (!ti.alphaIsTransparency) { ti.alphaIsTransparency = true; dirty = true; }
+        if (!ti.mipmapEnabled) { ti.mipmapEnabled = true; dirty = true; }
+        if (ti.mipmapFilter != TextureImporterMipFilter.KaiserFilter) { ti.mipmapFilter = TextureImporterMipFilter.KaiserFilter; dirty = true; }
+        if (ti.filterMode != FilterMode.Trilinear) { ti.filterMode = FilterMode.Trilinear; dirty = true; }
+        if (Mathf.Abs(ti.mipMapBias - (-0.35f)) > 0.01f) { ti.mipMapBias = -0.35f; dirty = true; }
+        if (ti.anisoLevel != 4) { ti.anisoLevel = 4; dirty = true; }
+        if (!ti.ignoreMipmapLimit) { ti.ignoreMipmapLimit = true; dirty = true; }
+        if (ti.wrapMode != TextureWrapMode.Clamp) { ti.wrapMode = TextureWrapMode.Clamp; dirty = true; }
+        if (ti.textureCompression != TextureImporterCompression.Uncompressed) { ti.textureCompression = TextureImporterCompression.Uncompressed; dirty = true; }
+        return dirty;
+    }
+
+    private static void LoadOrBuildGolfBallAssets(out Mesh ballMesh, out Material ballMat)
+    {
+        ballMesh = null;
+        ballMat = null;
+
+        // Ensure newly copied FBX & NormalGolf.png are registered in AssetDatabase
+        if (AssetImporter.GetAtPath(GolfBallNormalPath) == null)
+        {
+            AssetDatabase.ImportAsset(GolfBallNormalPath, ImportAssetOptions.ForceSynchronousImport);
+        }
+        if (AssetImporter.GetAtPath(GolfBallFbxPath) == null)
+        {
+            AssetDatabase.ImportAsset(GolfBallFbxPath, ImportAssetOptions.ForceSynchronousImport);
+        }
+
+        // 1) Configure NormalGolf.png strictly as a crisp Trilinear 16x-Aniso NormalMap!
+        var ti = AssetImporter.GetAtPath(GolfBallNormalPath) as TextureImporter;
+        if (ti != null)
+        {
             bool dirty = false;
-            if (ti.textureType != TextureImporterType.Sprite) { ti.textureType = TextureImporterType.Sprite; dirty = true; }
-            if (!ti.alphaIsTransparency) { ti.alphaIsTransparency = true; dirty = true; }
-            if (ti.mipmapEnabled) { ti.mipmapEnabled = false; dirty = true; }
-            if (ti.filterMode != FilterMode.Bilinear) { ti.filterMode = FilterMode.Bilinear; dirty = true; }
-            if (ti.textureCompression != TextureImporterCompression.Uncompressed) { ti.textureCompression = TextureImporterCompression.Uncompressed; dirty = true; }
+            if (ti.textureType != TextureImporterType.NormalMap) { ti.textureType = TextureImporterType.NormalMap; dirty = true; }
+            if (!ti.mipmapEnabled) { ti.mipmapEnabled = true; dirty = true; }
+            if (ti.mipmapFilter != TextureImporterMipFilter.KaiserFilter) { ti.mipmapFilter = TextureImporterMipFilter.KaiserFilter; dirty = true; }
+            if (ti.filterMode != FilterMode.Trilinear) { ti.filterMode = FilterMode.Trilinear; dirty = true; }
+            if (ti.anisoLevel != 16) { ti.anisoLevel = 16; dirty = true; }
+            if (ti.textureCompression != TextureImporterCompression.CompressedHQ) { ti.textureCompression = TextureImporterCompression.CompressedHQ; dirty = true; }
             if (dirty) ti.SaveAndReimport();
         }
+        var normalTex = AssetDatabase.LoadAssetAtPath<Texture2D>(GolfBallNormalPath);
+
+        // 2) Configure GolfBallLowPoly.fbx with MikkTSpace tangents for crisp URP dimple lighting!
+        var mi = AssetImporter.GetAtPath(GolfBallFbxPath) as ModelImporter;
+        if (mi != null)
+        {
+            bool dirty = false;
+            if (mi.importNormals != ModelImporterNormals.Import) { mi.importNormals = ModelImporterNormals.Import; dirty = true; }
+            if (mi.importTangents != ModelImporterTangents.CalculateMikk) { mi.importTangents = ModelImporterTangents.CalculateMikk; dirty = true; }
+            if (mi.importAnimation) { mi.importAnimation = false; dirty = true; }
+            if (dirty) mi.SaveAndReimport();
+        }
+
+        var ballPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(GolfBallFbxPath);
+        if (ballPrefab != null)
+        {
+            var mf = ballPrefab.GetComponentInChildren<MeshFilter>();
+            if (mf != null) ballMesh = mf.sharedMesh;
+        }
+        if (ballMesh == null)
+        {
+            ballMesh = AssetDatabase.LoadAssetAtPath<Mesh>(GolfBallFbxPath);
+        }
+
+        // 3) Create / update persistent GPU-instanced URP Lit material with crisp white finish + dimple NormalMap
+        EnsureFolder("Assets", "Materials");
+        EnsureFolder("Assets/Materials", "GolfBall");
+        const string matPath = "Assets/Materials/GolfBall/Mat_GolfBall_LowPoly.mat";
+        ballMat = AssetDatabase.LoadAssetAtPath<Material>(matPath);
+        Shader urpLit = Shader.Find("Universal Render Pipeline/Lit");
+        if (urpLit == null) urpLit = Shader.Find("Standard");
+
+        if (ballMat == null)
+        {
+            ballMat = new Material(urpLit) { name = "Mat_GolfBall_LowPoly" };
+            AssetDatabase.CreateAsset(ballMat, matPath);
+        }
+        else if (urpLit != null && ballMat.shader != urpLit)
+        {
+            ballMat.shader = urpLit;
+        }
+
+        ballMat.enableInstancing = true;
+        if (ballMat.HasProperty("_BaseColor")) ballMat.SetColor("_BaseColor", new Color(0.97f, 0.98f, 1.0f, 1.0f));
+        else ballMat.color = new Color(0.97f, 0.98f, 1.0f, 1.0f);
+        if (ballMat.HasProperty("_Smoothness")) ballMat.SetFloat("_Smoothness", 0.70f);
+        if (ballMat.HasProperty("_Metallic")) ballMat.SetFloat("_Metallic", 0.02f);
+
+        if (normalTex != null)
+        {
+            if (ballMat.HasProperty("_BumpMap")) ballMat.SetTexture("_BumpMap", normalTex);
+            if (ballMat.HasProperty("_BumpScale")) ballMat.SetFloat("_BumpScale", 1.05f);
+            ballMat.EnableKeyword("_NORMALMAP");
+        }
+
+        EditorUtility.SetDirty(ballMat);
+        AssetDatabase.SaveAssets();
     }
 
     private static GameObject LoadToolFbxAsset(string assetPath)

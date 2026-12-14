@@ -1,0 +1,67 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!21 &2100000
+Material:
+  serializedVersion: 8
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_Name: Turf_Fairway_Dark
+  m_Shader: {fileID: 4800000, guid: 0cb8d32c05e04d041b8dbc84e6ffbcb1, type: 3}
+  m_Parent: {fileID: 0}
+  m_ModifiedSerializedProperties: 0
+  m_ValidKeywords: []
+  m_InvalidKeywords: []
+  m_LightmapFlags: 4
+  m_EnableInstancingVariants: 1
+  m_DoubleSidedGI: 0
+  m_CustomRenderQueue: -1
+  stringTagMap: {}
+  disabledShaderPasses: []
+  m_LockedProperties: 
+  m_SavedProperties:
+    serializedVersion: 3
+    m_TexEnvs:
+    - _DetailNoiseTex:
+        m_Texture: {fileID: 2800000, guid: 4d27ed70e9afe8f4b8053c557bc97808, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _PathBaseMap:
+        m_Texture: {fileID: 2800000, guid: c6ed2c20634ac7a4280ef9aa67f7a063, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _PathBumpMap:
+        m_Texture: {fileID: 2800000, guid: dfdafafd9c2888644ba518f7489aa532, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _PathOcclusionMap:
+        m_Texture: {fileID: 2800000, guid: 85c91a2e1670296499ee289c0e6962da, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _PathRoughnessMap:
+        m_Texture: {fileID: 2800000, guid: 941b21caafeb11e449b2c91bbec53f3b, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    m_Ints: []
+    m_Floats:
+    - _ClumpStrength: 0.06
+    - _GrainNormalStrength: 0.1
+    - _GrainScale: 0.48
+    - _GrainStrength: 0.1
+    - _MacroScale: 0.022
+    - _MacroStrength: 0.08
+    - _PathBumpScale: 0.45
+    - _PathMacroScale: 0.045
+    - _PathMacroStrength: 0.12
+    - _PathOcclusionStrength: 0.26
+    - _PathSmoothnessScale: 0.22
+    - _PathTileScale: 0.36
+    - _Smoothness: 0.1
+    m_Colors:
+    - _BaseColor: {r: 0.5490196, g: 0.6862744, b: 0.25098032, a: 1}
+    - _CoolPatchTint: {r: 0.87, g: 0.92, b: 0.88, a: 1}
+    - _PathTint: {r: 1.14, g: 1.11, b: 1.04, a: 1}
+    - _WarmPatchTint: {r: 1.1, g: 1.12, b: 0.94, a: 1}
+  m_BuildTextureStacks: []
+  m_AllowLocking: 1

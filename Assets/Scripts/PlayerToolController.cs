@@ -23,6 +23,8 @@ namespace GolfPrototype
 
         [Header("References")]
         public FPSController fpsController;
+        public Mesh customBallMesh;
+        public Material customBallMaterial;
 
         private Transform fpsPivot;
         private Transform tpsHandBone;
@@ -40,6 +42,7 @@ namespace GolfPrototype
         private readonly List<GameObject> insideVisualBalls = new List<GameObject>();
         private Mesh miniBallMesh;
         private Material miniBallMat;
+        private float miniBallScaleFactor = 0.082f;
 
         // Smooth animation states
         private float equipAnim = 1f;
@@ -127,16 +130,42 @@ namespace GolfPrototype
 
         private void CreateMiniBallAssets()
         {
-            var tmp = GameObject.CreatePrimitive(PrimitiveType.Sphere);
-            miniBallMesh = tmp.GetComponent<MeshFilter>().sharedMesh;
-            Destroy(tmp);
+            if (customBallMesh != null)
+            {
+                miniBallMesh = customBallMesh;
+            }
+            else
+            {
+                var tmp = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+                miniBallMesh = tmp.GetComponent<MeshFilter>().sharedMesh;
+                Destroy(tmp);
+            }
 
-            Shader s = Shader.Find("Universal Render Pipeline/Lit");
-            if (s == null) s = Shader.Find("Standard");
-            miniBallMat = new Material(s) { name = "ToolInside_GolfBall_Mat" };
-            if (miniBallMat.HasProperty("_BaseColor")) miniBallMat.SetColor("_BaseColor", new Color(0.97f, 0.98f, 1f, 1f));
-            else miniBallMat.color = Color.white;
-            if (miniBallMat.HasProperty("_Smoothness")) miniBallMat.SetFloat("_Smoothness", 0.70f);
+            float meshDiameter = 1f;
+            if (miniBallMesh != null)
+            {
+                Vector3 ext = miniBallMesh.bounds.extents;
+                float r = Mathf.Max(ext.x, Mathf.Max(ext.y, ext.z));
+                if (r > 0.001f) meshDiameter = r * 2f;
+            }
+            // Target ~8.2cm visual ball inside drums/scoop regardless of whether mesh diameter is 2.0m (FBX) or 1.0m (Unity Sphere)!
+            miniBallScaleFactor = 0.082f / meshDiameter;
+
+            if (customBallMaterial != null)
+            {
+                miniBallMat = customBallMaterial;
+                miniBallMat.enableInstancing = true;
+            }
+            else
+            {
+                Shader s = Shader.Find("Universal Render Pipeline/Lit");
+                if (s == null) s = Shader.Find("Standard");
+                miniBallMat = new Material(s) { name = "ToolInside_GolfBall_Mat" };
+                miniBallMat.enableInstancing = true;
+                if (miniBallMat.HasProperty("_BaseColor")) miniBallMat.SetColor("_BaseColor", new Color(0.97f, 0.98f, 1f, 1f));
+                else miniBallMat.color = Color.white;
+                if (miniBallMat.HasProperty("_Smoothness")) miniBallMat.SetFloat("_Smoothness", 0.70f);
+            }
         }
 
         private void SetupMounts()
@@ -203,7 +232,7 @@ namespace GolfPrototype
             ToolId desiredTool = wallet.ActiveTool;
             bool desiredFps = !fpsController.isThirdPerson;
 
-            if (desiredTool != currentBuiltTool || desiredFps != currentBuiltInFps || activeToolObj == null)
+            if (desiredTool != currentBuiltTool || desiredFps != currentBuiltInFps || (desiredTool != ToolId.None && activeToolObj == null))
             {
                 RebuildActiveTool(desiredTool, desiredFps);
             }
@@ -326,7 +355,8 @@ namespace GolfPrototype
                 var bObj = new GameObject("InsideBall_" + i);
                 bObj.transform.SetParent(container, false);
                 bObj.transform.localPosition = offsets[i];
-                bObj.transform.localScale = Vector3.one * 0.082f;
+                bObj.transform.localRotation = Quaternion.Euler(i * 47f, i * 83f, i * 29f);
+                bObj.transform.localScale = Vector3.one * miniBallScaleFactor;
                 var mf = bObj.AddComponent<MeshFilter>();
                 mf.sharedMesh = miniBallMesh;
                 var mr = bObj.AddComponent<MeshRenderer>();
@@ -418,6 +448,7 @@ namespace GolfPrototype
                 if (kb.digit1Key.wasPressedThisFrame) wallet.SelectSlot(0);
                 else if (kb.digit2Key.wasPressedThisFrame) wallet.SelectSlot(1);
                 else if (kb.digit3Key.wasPressedThisFrame) wallet.SelectSlot(2);
+                else if (kb.xKey.wasPressedThisFrame) wallet.HolsterTool();
             }
 
             if (mouse != null && Cursor.lockState == CursorLockMode.Locked)
@@ -438,14 +469,16 @@ namespace GolfPrototype
             var field = GolfBallFieldManager.Instance;
             ToolDef def = wallet.GetToolDef(wallet.ActiveTool);
 
-            // 1) Deposit carried balls with [R] near Golf Store or Green Flag Hole!
-            bool nearDrop = field != null && field.IsNearDropOff(transform.position);
-            if (wallet.carriedBalls > 0 && nearDrop)
+            // 1) Deposit carried balls STRICTLY at the center Flag Hole (NO remote [R] delete anywhere!)
+            bool nearFlagHole = field != null && field.IsNearFlagHole(transform.position);
+            if (wallet.carriedBalls > 0 && nearFlagHole)
             {
-                if (!dropPromptShown && GolfShopUI.Instance != null && !GolfShopUI.Instance.IsOpen)
+                if (GolfShopUI.Instance != null && !GolfShopUI.Instance.IsOpen)
                 {
                     dropPromptShown = true;
-                    GolfShopUI.Instance.SetInteractPrompt(true, $"[R] {wallet.carriedBalls} Golf Topunu Teslim Et (+{wallet.carriedBalls * wallet.coinValuePerBall} Altın)");
+                    int perBall = wallet.coinValuePerBall + ((wallet.GetLevel(ShopItemId.GoldenGolfBalls) > 0 || wallet.GetSkillLevel(SkillId.CollectMaster) > 0) ? 10 : 0);
+                    int reward = wallet.carriedBalls * perBall;
+                    GolfShopUI.Instance.SetInteractPrompt(true, $"[F] Bayrak Deliğine Bırak ({wallet.carriedBalls} Top → +{reward:N0} Altın)");
                 }
             }
             else if (dropPromptShown)
@@ -454,22 +487,18 @@ namespace GolfPrototype
                 if (GolfShopUI.Instance != null) GolfShopUI.Instance.SetInteractPrompt(false, "");
             }
 
-            if (kb != null && kb.rKey.wasPressedThisFrame)
+            // Deposit into Flag Hole with [F] (only while standing right at the center flag hole!)
+            if (kb != null && kb.fKey.wasPressedThisFrame && nearFlagHole && wallet.carriedBalls > 0)
             {
-                if (wallet.carriedBalls <= 0)
+                int depositCount = wallet.carriedBalls;
+                Vector3 pourOrigin = transform.position + Vector3.up * 1.05f + transform.forward * 0.45f;
+                field?.PlayHoleDepositEffect(pourOrigin, depositCount);
+                wallet.BankCarriedBalls();
+                RefreshInsideVisualBalls();
+                if (dropPromptShown)
                 {
-                    // Quietly ignore or show hint
-                }
-                else if (nearDrop || field == null)
-                {
-                    wallet.BankCarriedBalls();
-                    RefreshInsideVisualBalls();
-                }
-                else
-                {
-                    // Allow instant deposit near Store/Flag, or guide player cleanly
-                    wallet.BankCarriedBalls();
-                    RefreshInsideVisualBalls();
+                    dropPromptShown = false;
+                    GolfShopUI.Instance?.SetInteractPrompt(false, "");
                 }
             }
 
@@ -479,15 +508,22 @@ namespace GolfPrototype
                 autoRollCollectTimer -= dt;
                 if (autoRollCollectTimer <= 0f)
                 {
-                    autoRollCollectTimer = 0.14f;
+                    autoRollCollectTimer = 0.14f * wallet.CollectCooldownMultiplier;
                     int room = wallet.GetCurrentMaxCapacity() - wallet.carriedBalls;
                     if (room > 0)
                     {
                         Vector3 collectPos = transform.position + transform.forward * 1.05f;
-                        int got = field.CollectBallsNear(collectPos, def.CollectRadius, def.CanCollectInWater, room);
+                        float effectiveRadius = def.CollectRadius * wallet.CollectRadiusMultiplier;
+                        int got = field.CollectBallsNear(collectPos, effectiveRadius, def.CanCollectInWater, room);
                         if (got > 0)
                         {
-                            wallet.TryCollectBall(got);
+                            int bonus = RollDoubleBallBonus(wallet, got);
+                            int before = wallet.carriedBalls;
+                            if (wallet.TryCollectBall(got + bonus))
+                            {
+                                int added = wallet.carriedBalls - before;
+                                if (added > 0) GolfGameHUD.Instance?.ShowBallPickupFeed(added, bonus > 0);
+                            }
                             RefreshInsideVisualBalls();
                         }
                     }
@@ -496,13 +532,19 @@ namespace GolfPrototype
 
             // 3) Crosshair-Targeted [E] TOPLA Pickup (NO mouse click ball pickup — exact match to user request!)
             IsTargetingBall = false;
+            int aimedBallIdx = -1;
+            bool aimedBallInWater = false;
+            float aimedBallDist = float.MaxValue;
             if (field != null && fpsController.playerCamera != null)
             {
                 Ray aimRay = fpsController.playerCamera.ViewportPointToRay(new Vector3(0.5f, 0.5f, 0f));
-                float reachDist = (def != null && def.CanCollectInWater) ? 5.2f : 4.4f;
+                float reachDist = ((def != null && def.CanCollectInWater) ? 5.2f : 4.4f) + wallet.CollectReachBonus;
                 if (field.FindBallUnderCrosshair(aimRay, transform.position, reachDist, out int targetIdx, out bool isWaterBall, out Vector3 targetPos))
                 {
                     IsTargetingBall = true;
+                    aimedBallIdx = targetIdx;
+                    aimedBallInWater = isWaterBall;
+                    aimedBallDist = Vector3.Distance(transform.position, targetPos);
                     bool canTakeWater = (def != null && def.CanCollectInWater);
                     int room = wallet.GetCurrentMaxCapacity() - wallet.carriedBalls;
 
@@ -512,7 +554,7 @@ namespace GolfPrototype
                     }
                     else if (room <= 0)
                     {
-                        GolfGameHUD.Instance?.SetBallPickupPrompt(true, "R", "DOLU — TESLİM ET", true);
+                        GolfGameHUD.Instance?.SetBallPickupPrompt(true, "!", "DOLU — BAYRAK DELİĞİNE BIRAK", true);
                     }
                     else
                     {
@@ -527,12 +569,12 @@ namespace GolfPrototype
                         }
                         else if (room <= 0)
                         {
-                            GolfShopUI.Instance?.ShowToast("Toplama kapasitesi dolu! [R] tuşu ile teslim et.");
+                            GolfShopUI.Instance?.ShowToast("Toplama kapasitesi dolu! Ortadaki bayrak dibindeki deliğe [F] ile bırak.");
                         }
                         else
                         {
                             actionAnim = 1f;
-                            actionCooldown = 0.22f;
+                            actionCooldown = 0.22f * wallet.CollectCooldownMultiplier;
                             int collected = 0;
                             if (field.CollectBallByIndex(targetIdx))
                             {
@@ -541,12 +583,18 @@ namespace GolfPrototype
                             // Wide collector tools (Rollers / WaterScoop) also sweep immediate neighbor balls around target!
                             if (def != null && !def.IsClub && def.Id != ToolId.Grabber && (room - collected) > 0)
                             {
-                                float sweepRad = Mathf.Max(0.75f, def.CollectRadius * 0.65f);
+                                float sweepRad = Mathf.Max(0.75f, def.CollectRadius * 0.65f * wallet.CollectRadiusMultiplier);
                                 collected += field.CollectBallsNear(targetPos, sweepRad, canTakeWater, room - collected);
                             }
                             if (collected > 0)
                             {
-                                wallet.TryCollectBall(collected);
+                                int bonus = RollDoubleBallBonus(wallet, collected);
+                                int before = wallet.carriedBalls;
+                                if (wallet.TryCollectBall(collected + bonus))
+                                {
+                                    int added = wallet.carriedBalls - before;
+                                    if (added > 0) GolfGameHUD.Instance?.ShowBallPickupFeed(added, bonus > 0);
+                                }
                                 RefreshInsideVisualBalls();
                             }
                         }
@@ -562,18 +610,38 @@ namespace GolfPrototype
                 GolfGameHUD.Instance?.SetBallPickupPrompt(false);
             }
 
-            // 4) Left-Click ONLY swings the Golf Club (`Tool_00_GolfClub`) to hit balls — NEVER collects balls!
+            // 4) Left-Click ONLY swings the Golf Club (`Tool_00_GolfClub`) to hit STRICTLY ONE ball — NEVER collects balls!
             if (mouse != null && Cursor.lockState == CursorLockMode.Locked && mouse.leftButton.wasPressedThisFrame && actionCooldown <= 0f)
             {
                 if (def != null && def.IsClub && field != null)
                 {
                     actionAnim = 1f;
                     actionCooldown = 0.50f;
-                    Vector3 hitPos = transform.position + transform.forward * 1.25f;
                     Vector3 dir = fpsController.playerCamera != null ? fpsController.playerCamera.transform.forward : transform.forward;
-                    field.HitBallsWithClub(hitPos, dir, 1.55f, 26f);
+                    if (aimedBallIdx >= 0 && !aimedBallInWater && aimedBallDist <= 3.2f)
+                    {
+                        field.HitBallByIndex(aimedBallIdx, dir, 26f);
+                    }
+                    else
+                    {
+                        Vector3 hitPos = transform.position + transform.forward * 1.25f;
+                        field.HitBallsWithClub(hitPos, dir, 1.45f, 26f);
+                    }
                 }
             }
+        }
+
+        private static int RollDoubleBallBonus(PlayerWallet wallet, int collected)
+        {
+            if (wallet == null || collected <= 0) return 0;
+            float chance = wallet.DoubleBallChance;
+            if (chance <= 0.001f) return 0;
+            int bonus = 0;
+            for (int i = 0; i < collected; i++)
+            {
+                if (Random.value < chance) bonus++;
+            }
+            return bonus;
         }
 
         private void AnimateActiveTool(PlayerWallet wallet)

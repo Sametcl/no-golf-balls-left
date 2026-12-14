@@ -15,6 +15,16 @@ namespace GolfPrototype
         public float jumpHeight = 1.65f;
         public float gravity = -20f;
 
+        [Header("Stamina & Fatigue")]
+        public float maxStamina = 100f;
+        public float sprintStaminaDrain = 9.5f;          // ~10.5 seconds of continuous full sprint before getting exhausted
+        public float staminaRegenIdle = 28f;             // Faster recovery when resting still
+        public float staminaRegenWalk = 17f;             // Steady recovery while walking
+        public float staminaRegenExhaustedMult = 0.72f;  // Slightly slower recovery right after exhausting
+        public float staminaRegenDelay = 0.60f;          // Short pause before stamina refills
+        public float exhaustedRecoveryRatio = 0.28f;     // Must recover to 28% before sprinting again
+        public float exhaustedWalkSpeedMult = 0.78f;     // Noticeably slower tired walk while exhausted
+
         [Header("Water Buoyancy, Swimming & Diving")]
         public Collider waterSurfaceCollider;
         public float swimSpeed = 2.8f;
@@ -58,6 +68,9 @@ namespace GolfPrototype
         private bool wasInWater = false;
         private bool uiOpen = false;
         private bool isDriving = false;
+        private float currentStamina = 100f;
+        private float staminaRegenCooldown = 0f;
+        private bool isExhausted = false;
         private float animSpeedParam = 0f;
         private float animMoveXParam = 0f;
         private float animMoveZParam = 0f;
@@ -112,6 +125,11 @@ namespace GolfPrototype
         private float baseJumpHeight;
         private float baseSwimSpeed;
         private float baseSwimSprintSpeed;
+        private float baseMaxStamina;
+        private float baseSprintDrain;
+        private float baseRegenIdle;
+        private float baseRegenWalk;
+        private bool infiniteSprintUnlocked;
 
         public void SetUiOpen(bool open)
         {
@@ -124,6 +142,8 @@ namespace GolfPrototype
         public bool IsInWater => isInWater;
         public bool IsSprinting { get; private set; }
         public float HorizontalSpeed { get; private set; }
+        public float StaminaNormalized => maxStamina > 0f ? Mathf.Clamp01(currentStamina / maxStamina) : 1f;
+        public bool IsExhausted => isExhausted;
 
         /// <summary>
         /// Safely teleports the CharacterController player to a verified in-bounds point,
@@ -131,7 +151,21 @@ namespace GolfPrototype
         /// </summary>
         public void TeleportToSafePosition(Vector3 targetPos, Quaternion? targetRot = null)
         {
-            if (isDriving) return;
+            if (isDriving)
+            {
+                // Character rests & catches breath naturally while riding inside the Golf Cart
+                if (currentStamina < maxStamina)
+                {
+                    currentStamina = Mathf.Min(maxStamina, currentStamina + staminaRegenIdle * Time.deltaTime);
+                    if (isExhausted && currentStamina >= maxStamina * exhaustedRecoveryRatio)
+                    {
+                        isExhausted = false;
+                    }
+                }
+                IsSprinting = false;
+                HorizontalSpeed = 0f;
+                return;
+            }
 
             if (wasInWater)
             {
@@ -270,6 +304,33 @@ namespace GolfPrototype
             swimSprintSpeed = baseSwimSprintSpeed * swimMult;
         }
 
+        public void ApplyStaminaUpgrades(float bonusMaxStamina, float drainMultiplier, float regenMultiplier, bool infiniteSprint)
+        {
+            if (baseMaxStamina <= 0f)
+            {
+                baseMaxStamina = maxStamina;
+                baseSprintDrain = sprintStaminaDrain;
+                baseRegenIdle = staminaRegenIdle;
+                baseRegenWalk = staminaRegenWalk;
+            }
+            float prevRatio = maxStamina > 0.01f ? Mathf.Clamp01(currentStamina / maxStamina) : 1f;
+            maxStamina = baseMaxStamina + bonusMaxStamina;
+            sprintStaminaDrain = infiniteSprint ? 0f : Mathf.Max(1.5f, baseSprintDrain * drainMultiplier);
+            staminaRegenIdle = baseRegenIdle * regenMultiplier;
+            staminaRegenWalk = baseRegenWalk * regenMultiplier;
+            infiniteSprintUnlocked = infiniteSprint;
+
+            if (infiniteSprintUnlocked)
+            {
+                isExhausted = false;
+                currentStamina = maxStamina;
+            }
+            else
+            {
+                currentStamina = Mathf.Clamp(prevRatio * maxStamina, 0f, maxStamina);
+            }
+        }
+
         private void Awake()
         {
             cc = GetComponent<CharacterController>();
@@ -363,7 +424,21 @@ namespace GolfPrototype
 
         private void LateUpdate()
         {
-            if (isDriving) return;
+            if (isDriving)
+            {
+                // Character rests & catches breath naturally while riding inside the Golf Cart
+                if (currentStamina < maxStamina)
+                {
+                    currentStamina = Mathf.Min(maxStamina, currentStamina + staminaRegenIdle * Time.deltaTime);
+                    if (isExhausted && currentStamina >= maxStamina * exhaustedRecoveryRatio)
+                    {
+                        isExhausted = false;
+                    }
+                }
+                IsSprinting = false;
+                HorizontalSpeed = 0f;
+                return;
+            }
 
             if (isInWater && swimBonesCached)
             {
@@ -578,8 +653,50 @@ namespace GolfPrototype
             Vector3 moveDir = transform.right * moveX + transform.forward * moveZ;
             if (moveDir.sqrMagnitude > 1f) moveDir.Normalize();
             bool hasMoveInput = moveDir.sqrMagnitude > 0.01f;
-            IsSprinting = sprint && hasMoveInput;
-            HorizontalSpeed = hasMoveInput ? (sprint ? sprintSpeed : walkSpeed) : 0f;
+
+            // Stamina & Fatigue (Yorgunluk) update: draining while sprinting, entering exhausted state at 0 until recovered!
+            bool wantsSprint = sprint && hasMoveInput;
+            bool canSprintNow = wantsSprint && (infiniteSprintUnlocked || (!isExhausted && currentStamina > 0.5f));
+            if (infiniteSprintUnlocked)
+            {
+                currentStamina = maxStamina;
+                isExhausted = false;
+            }
+            else if (canSprintNow)
+            {
+                currentStamina -= sprintStaminaDrain * dt;
+                staminaRegenCooldown = staminaRegenDelay;
+                if (currentStamina <= 0f)
+                {
+                    currentStamina = 0f;
+                    isExhausted = true;
+                    canSprintNow = false;
+                    staminaRegenCooldown = 0.85f; // Brief catch-breath pause when fully winded
+                }
+            }
+            else
+            {
+                if (staminaRegenCooldown > 0f)
+                {
+                    staminaRegenCooldown = Mathf.Max(0f, staminaRegenCooldown - dt);
+                }
+                else if (currentStamina < maxStamina)
+                {
+                    float regenRate = hasMoveInput ? staminaRegenWalk : staminaRegenIdle;
+                    if (isExhausted) regenRate *= staminaRegenExhaustedMult;
+                    currentStamina = Mathf.Min(maxStamina, currentStamina + regenRate * dt);
+                    if (isExhausted && currentStamina >= maxStamina * exhaustedRecoveryRatio)
+                    {
+                        isExhausted = false;
+                    }
+                }
+            }
+
+            sprint = canSprintNow;
+            float effectiveWalkSpeed = isExhausted ? (walkSpeed * exhaustedWalkSpeedMult) : walkSpeed;
+            float effectiveSwimSpeed = isExhausted ? (swimSpeed * 0.84f) : swimSpeed;
+            IsSprinting = sprint;
+            HorizontalSpeed = hasMoveInput ? (sprint ? sprintSpeed : effectiveWalkSpeed) : 0f;
 
             // Check water surface directly above/below player (38m ray range supports full deep underwater diving!)
             isInWater = false;
@@ -624,7 +741,7 @@ namespace GolfPrototype
             {
                 isJumping = false;
                 airborneTime = 0f;
-                speed = sprint ? swimSprintSpeed : swimSpeed;
+                speed = sprint ? swimSprintSpeed : effectiveSwimSpeed;
                 swimSprintActive = sprint;
 
                 float submergeDepth = waterSurfaceY - transform.position.y;
@@ -730,7 +847,7 @@ namespace GolfPrototype
             }
             else
             {
-                speed = sprint ? sprintSpeed : walkSpeed;
+                speed = sprint ? sprintSpeed : effectiveWalkSpeed;
                 bool nearGround = CheckNearGround();
 
                 if (cc.isGrounded)
