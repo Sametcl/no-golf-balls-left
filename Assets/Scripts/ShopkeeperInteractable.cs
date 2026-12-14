@@ -17,6 +17,7 @@ namespace GolfPrototype
         private Vector3 baseLocalPos;
         private Quaternion baseRotation;
         private bool isPlayerNear;
+        private bool openedByDoor;
 
         private void Start()
         {
@@ -80,17 +81,25 @@ namespace GolfPrototype
             var kb = Keyboard.current;
             if (kb == null || GolfShopUI.Instance == null) return;
 
-            if (isPlayerNear && kb.eKey.wasPressedThisFrame)
+            if (isPlayerNear && !PlayerToolController.IsTargetingBall && kb.eKey.wasPressedThisFrame)
             {
-                GolfShopUI.Instance.ToggleShop();
+                bool willOpen = !GolfShopUI.Instance.IsOpen;
+                GolfShopUI.Instance.SetShopOpen(willOpen);
+                openedByDoor = willOpen;
             }
             else if (GolfShopUI.Instance.IsOpen && kb.escapeKey.wasPressedThisFrame)
             {
                 GolfShopUI.Instance.SetShopOpen(false);
+                openedByDoor = false;
             }
-            else if (GolfShopUI.Instance.IsOpen && dist > interactDistance + 2.5f)
+            else if (openedByDoor && GolfShopUI.Instance.IsOpen && dist > interactDistance + 2.5f)
             {
                 GolfShopUI.Instance.SetShopOpen(false);
+                openedByDoor = false;
+            }
+            else if (!GolfShopUI.Instance.IsOpen)
+            {
+                openedByDoor = false;
             }
         }
     }

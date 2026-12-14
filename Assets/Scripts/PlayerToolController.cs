@@ -1,0 +1,636 @@
+using System.Collections.Generic;
+using UnityEngine;
+using UnityEngine.InputSystem;
+
+namespace GolfPrototype
+{
+    /// <summary>
+    /// Equips & animates the player's Faz 1 Blender 3D tools across both FPS viewmodel and TPS Hand.R,
+    /// handles 1/2/3 + scroll hotbar selection, spins roller drums dynamically, shows collected balls
+    /// inside drums/baskets, mounts the Belt Pouch on Hips when owned, and triggers golf ball collection/hits.
+    /// </summary>
+    public class PlayerToolController : MonoBehaviour
+    {
+        public static bool IsTargetingBall { get; private set; }
+
+        [Header("Serialized Tool Prefabs (Auto-assigned by GolfPrototypeBuilder)")]
+        public GameObject prefabGolfClub;
+        public GameObject prefabGrabber;
+        public GameObject prefabBeltPouch;
+        public GameObject prefabMiniRoller;
+        public GameObject prefabWaterScoopNet;
+        public GameObject prefabMedRoller;
+
+        [Header("References")]
+        public FPSController fpsController;
+
+        private Transform fpsPivot;
+        private Transform tpsHandBone;
+        private Transform hipsBone;
+        private GameObject activeToolObj;
+        private Transform activeSpinDrum;
+        private Transform activeIntakePoint;
+        private Transform activeHitPoint;
+        private GameObject beltPouchInstance;
+
+        private ToolId currentBuiltTool = ToolId.None;
+        private bool currentBuiltInFps = false;
+
+        // Miniature visual balls inside the roller drum / scoop basket so you literally see balls fill up!
+        private readonly List<GameObject> insideVisualBalls = new List<GameObject>();
+        private Mesh miniBallMesh;
+        private Material miniBallMat;
+
+        // Smooth animation states
+        private float equipAnim = 1f;
+        private float actionAnim = 0f;
+        private float actionCooldown = 0f;
+        private float swayTimer = 0f;
+        private float drumSpinAngle = 0f;
+        private float autoRollCollectTimer = 0f;
+        private bool dropPromptShown = false;
+
+        // Per-tool tuned FPS Viewmodel offsets (relative to Main Camera)
+        private struct PoseOffset
+        {
+            public Vector3 Pos;
+            public Vector3 Euler;
+            public float Scale;
+            public PoseOffset(Vector3 p, Vector3 e, float s) { Pos = p; Euler = e; Scale = s; }
+        }
+
+        private PoseOffset GetFpsPose(ToolId tool)
+        {
+            switch (tool)
+            {
+                case ToolId.GolfClub:
+                    return new PoseOffset(new Vector3(0.32f, -0.34f, 0.42f), new Vector3(44f, -20f, 16f), 0.72f);
+                case ToolId.Grabber:
+                    return new PoseOffset(new Vector3(0.34f, -0.30f, 0.34f), new Vector3(20f, -14f, 6f), 0.78f);
+                case ToolId.MiniRoller:
+                    return new PoseOffset(new Vector3(0.28f, -0.26f, 0.28f), new Vector3(14f, -12f, 4f), 0.80f);
+                case ToolId.WaterScoopNet:
+                    return new PoseOffset(new Vector3(0.32f, -0.28f, 0.24f), new Vector3(14f, -14f, 4f), 0.74f);
+                case ToolId.MedRoller:
+                    return new PoseOffset(new Vector3(0.26f, -0.24f, 0.24f), new Vector3(12f, -10f, 3f), 0.74f);
+                default:
+                    return new PoseOffset(new Vector3(0.30f, -0.30f, 0.35f), new Vector3(16f, -12f, 0f), 0.78f);
+            }
+        }
+
+        private PoseOffset GetTpsPose(ToolId tool)
+        {
+            // Relative to character's Hand.R bone
+            switch (tool)
+            {
+                case ToolId.GolfClub:
+                    return new PoseOffset(new Vector3(0.02f, 0.04f, 0.02f), new Vector3(72f, 15f, -90f), 0.92f);
+                case ToolId.Grabber:
+                    return new PoseOffset(new Vector3(0.02f, 0.05f, 0.02f), new Vector3(62f, 0f, -85f), 0.92f);
+                case ToolId.MiniRoller:
+                    return new PoseOffset(new Vector3(0.02f, 0.05f, 0.02f), new Vector3(52f, 0f, -85f), 0.90f);
+                case ToolId.WaterScoopNet:
+                    return new PoseOffset(new Vector3(0.02f, 0.05f, 0.02f), new Vector3(54f, 0f, -85f), 0.88f);
+                case ToolId.MedRoller:
+                    return new PoseOffset(new Vector3(0.02f, 0.05f, 0.02f), new Vector3(48f, 0f, -85f), 0.88f);
+                default:
+                    return new PoseOffset(Vector3.zero, Vector3.zero, 0.90f);
+            }
+        }
+
+        private void Start()
+        {
+            if (fpsController == null) fpsController = GetComponent<FPSController>();
+            if (fpsController == null) fpsController = FindFirstObjectByType<FPSController>();
+
+            CreateMiniBallAssets();
+            SetupMounts();
+
+            if (PlayerWallet.Instance != null)
+            {
+                PlayerWallet.Instance.OnInventoryChanged += RefreshEquippedVisuals;
+                PlayerWallet.Instance.OnWalletChanged += RefreshInsideVisualBalls;
+            }
+
+            RefreshEquippedVisuals();
+        }
+
+        private void OnDestroy()
+        {
+            IsTargetingBall = false;
+            if (PlayerWallet.Instance != null)
+            {
+                PlayerWallet.Instance.OnInventoryChanged -= RefreshEquippedVisuals;
+                PlayerWallet.Instance.OnWalletChanged -= RefreshInsideVisualBalls;
+            }
+        }
+
+        private void CreateMiniBallAssets()
+        {
+            var tmp = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+            miniBallMesh = tmp.GetComponent<MeshFilter>().sharedMesh;
+            Destroy(tmp);
+
+            Shader s = Shader.Find("Universal Render Pipeline/Lit");
+            if (s == null) s = Shader.Find("Standard");
+            miniBallMat = new Material(s) { name = "ToolInside_GolfBall_Mat" };
+            if (miniBallMat.HasProperty("_BaseColor")) miniBallMat.SetColor("_BaseColor", new Color(0.97f, 0.98f, 1f, 1f));
+            else miniBallMat.color = Color.white;
+            if (miniBallMat.HasProperty("_Smoothness")) miniBallMat.SetFloat("_Smoothness", 0.70f);
+        }
+
+        private void SetupMounts()
+        {
+            if (fpsController == null) return;
+
+            if (fpsController.playerCamera != null && fpsPivot == null)
+            {
+                var pObj = new GameObject("FPSToolViewmodelPivot");
+                pObj.transform.SetParent(fpsController.playerCamera.transform, false);
+                fpsPivot = pObj.transform;
+            }
+
+            if (fpsController.characterVisual != null)
+            {
+                foreach (Transform t in fpsController.characterVisual.GetComponentsInChildren<Transform>(true))
+                {
+                    if (t.name == "Hand.R") tpsHandBone = t;
+                    else if (t.name == "Hips") hipsBone = t;
+                }
+            }
+        }
+
+        private GameObject GetPrefabForTool(ToolId tool)
+        {
+            switch (tool)
+            {
+                case ToolId.GolfClub:      return prefabGolfClub;
+                case ToolId.Grabber:       return prefabGrabber;
+                case ToolId.MiniRoller:    return prefabMiniRoller;
+                case ToolId.WaterScoopNet: return prefabWaterScoopNet;
+                case ToolId.MedRoller:     return prefabMedRoller;
+                default:                   return null;
+            }
+        }
+
+        public void RefreshEquippedVisuals()
+        {
+            var wallet = PlayerWallet.Instance;
+            if (wallet == null || fpsController == null) return;
+
+            if (fpsPivot == null || tpsHandBone == null) SetupMounts();
+
+            // 1) Passive Belt Pouch on Hips whenever owned!
+            if (wallet.HasBeltPouch && prefabBeltPouch != null && hipsBone != null)
+            {
+                if (beltPouchInstance == null)
+                {
+                    beltPouchInstance = Instantiate(prefabBeltPouch, hipsBone, false);
+                    beltPouchInstance.name = "Equipped_BeltPouch";
+                    StripCollidersAndNormalizeRenderers(beltPouchInstance, false);
+                    beltPouchInstance.transform.localPosition = new Vector3(0.21f, -0.02f, 0.04f);
+                    beltPouchInstance.transform.localRotation = Quaternion.Euler(0f, 90f, 0f);
+                    beltPouchInstance.transform.localScale = Vector3.one * 0.92f;
+                }
+                beltPouchInstance.SetActive(!fpsController.IsDriving);
+            }
+            else if (beltPouchInstance != null)
+            {
+                beltPouchInstance.SetActive(false);
+            }
+
+            // 2) Active Hand Tool (FPS Viewmodel vs TPS Hand.R)
+            ToolId desiredTool = wallet.ActiveTool;
+            bool desiredFps = !fpsController.isThirdPerson;
+
+            if (desiredTool != currentBuiltTool || desiredFps != currentBuiltInFps || activeToolObj == null)
+            {
+                RebuildActiveTool(desiredTool, desiredFps);
+            }
+
+            if (activeToolObj != null)
+            {
+                bool shouldShow = !fpsController.IsDriving && desiredTool != ToolId.None;
+                activeToolObj.SetActive(shouldShow);
+            }
+
+            RefreshInsideVisualBalls();
+        }
+
+        private void RebuildActiveTool(ToolId tool, bool inFps)
+        {
+            if (activeToolObj != null)
+            {
+                Destroy(activeToolObj);
+                activeToolObj = null;
+            }
+            insideVisualBalls.Clear();
+            activeSpinDrum = null;
+            activeIntakePoint = null;
+            activeHitPoint = null;
+
+            currentBuiltTool = tool;
+            currentBuiltInFps = inFps;
+
+            GameObject prefab = GetPrefabForTool(tool);
+            if (prefab == null) return;
+
+            Transform parent = inFps ? fpsPivot : (tpsHandBone != null ? tpsHandBone : transform);
+            if (parent == null) return;
+
+            activeToolObj = Instantiate(prefab, parent, false);
+            activeToolObj.name = "Equipped_" + tool;
+            StripCollidersAndNormalizeRenderers(activeToolObj, inFps);
+
+            PoseOffset pose = inFps ? GetFpsPose(tool) : GetTpsPose(tool);
+            activeToolObj.transform.localPosition = pose.Pos;
+            activeToolObj.transform.localRotation = Quaternion.Euler(pose.Euler);
+            activeToolObj.transform.localScale = Vector3.one * pose.Scale;
+
+            // Locate mechanical sockets exported from Blender!
+            foreach (Transform ch in activeToolObj.GetComponentsInChildren<Transform>(true))
+            {
+                if (ch.name == "Spin_Drum") activeSpinDrum = ch;
+                else if (ch.name == "Intake_Point") activeIntakePoint = ch;
+                else if (ch.name == "Hit_Point") activeHitPoint = ch;
+            }
+
+            // Pre-build visual collected balls inside the drum / water scoop basket!
+            BuildInsideVisualBalls(tool);
+
+            equipAnim = 0f;
+            actionAnim = 0f;
+        }
+
+        private void BuildInsideVisualBalls(ToolId tool)
+        {
+            if (activeToolObj == null || miniBallMesh == null) return;
+
+            Transform container = null;
+            Vector3[] offsets = null;
+
+            if (tool == ToolId.MiniRoller && activeSpinDrum != null)
+            {
+                container = activeSpinDrum;
+                offsets = new[]
+                {
+                    new Vector3(-0.085f, -0.02f,  0.00f),
+                    new Vector3( 0.000f, -0.02f,  0.02f),
+                    new Vector3( 0.085f, -0.02f, -0.02f),
+                    new Vector3(-0.045f,  0.04f, -0.03f),
+                    new Vector3( 0.045f,  0.04f,  0.03f),
+                    new Vector3( 0.000f, -0.05f, -0.04f),
+                    new Vector3(-0.075f,  0.03f,  0.04f),
+                    new Vector3( 0.075f,  0.03f, -0.04f),
+                };
+            }
+            else if (tool == ToolId.MedRoller && activeSpinDrum != null)
+            {
+                container = activeSpinDrum;
+                offsets = new[]
+                {
+                    new Vector3(-0.15f, -0.03f,  0.00f),
+                    new Vector3(-0.05f, -0.03f,  0.02f),
+                    new Vector3( 0.05f, -0.03f, -0.02f),
+                    new Vector3( 0.15f, -0.03f,  0.01f),
+                    new Vector3(-0.11f,  0.04f, -0.04f),
+                    new Vector3( 0.00f,  0.04f,  0.04f),
+                    new Vector3( 0.11f,  0.04f, -0.03f),
+                    new Vector3(-0.06f, -0.06f, -0.05f),
+                    new Vector3( 0.06f, -0.06f,  0.05f),
+                    new Vector3(-0.14f,  0.05f,  0.04f),
+                    new Vector3( 0.14f,  0.05f,  0.04f),
+                    new Vector3( 0.00f,  0.00f,  0.00f),
+                };
+            }
+            else if (tool == ToolId.WaterScoopNet && activeIntakePoint != null)
+            {
+                container = activeIntakePoint;
+                offsets = new[]
+                {
+                    new Vector3(-0.08f, -0.06f,  0.00f),
+                    new Vector3( 0.00f, -0.06f,  0.02f),
+                    new Vector3( 0.08f, -0.06f, -0.01f),
+                    new Vector3(-0.05f, -0.06f,  0.08f),
+                    new Vector3( 0.05f, -0.06f,  0.08f),
+                    new Vector3( 0.00f,  0.00f,  0.03f),
+                    new Vector3(-0.07f,  0.00f,  0.05f),
+                    new Vector3( 0.07f,  0.00f,  0.05f),
+                };
+            }
+
+            if (container == null || offsets == null) return;
+
+            for (int i = 0; i < offsets.Length; i++)
+            {
+                var bObj = new GameObject("InsideBall_" + i);
+                bObj.transform.SetParent(container, false);
+                bObj.transform.localPosition = offsets[i];
+                bObj.transform.localScale = Vector3.one * 0.082f;
+                var mf = bObj.AddComponent<MeshFilter>();
+                mf.sharedMesh = miniBallMesh;
+                var mr = bObj.AddComponent<MeshRenderer>();
+                mr.sharedMaterial = miniBallMat;
+                mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                bObj.SetActive(false);
+                insideVisualBalls.Add(bObj);
+            }
+        }
+
+        private void RefreshInsideVisualBalls()
+        {
+            if (insideVisualBalls.Count == 0 || PlayerWallet.Instance == null) return;
+            int carried = PlayerWallet.Instance.carriedBalls;
+            int maxCap = Mathf.Max(1, PlayerWallet.Instance.GetCurrentMaxCapacity());
+            int visibleCount = carried <= 0
+                ? 0
+                : Mathf.Clamp(Mathf.CeilToInt((carried / (float)maxCap) * insideVisualBalls.Count), 1, insideVisualBalls.Count);
+
+            for (int i = 0; i < insideVisualBalls.Count; i++)
+            {
+                if (insideVisualBalls[i] != null)
+                {
+                    insideVisualBalls[i].SetActive(i < visibleCount);
+                }
+            }
+        }
+
+        private void StripCollidersAndNormalizeRenderers(GameObject root, bool isFpsViewmodel)
+        {
+            foreach (var col in root.GetComponentsInChildren<Collider>(true))
+            {
+                Destroy(col);
+            }
+            foreach (var r in root.GetComponentsInChildren<Renderer>(true))
+            {
+                r.shadowCastingMode = isFpsViewmodel
+                    ? UnityEngine.Rendering.ShadowCastingMode.Off
+                    : UnityEngine.Rendering.ShadowCastingMode.On;
+                r.receiveShadows = true;
+            }
+        }
+
+        private void Update()
+        {
+            var wallet = PlayerWallet.Instance;
+            if (wallet == null || fpsController == null) return;
+
+            // Keep FPS/TPS attachment & driving visibility strictly in sync!
+            bool desiredFps = !fpsController.isThirdPerson;
+            bool shouldShow = !fpsController.IsDriving && wallet.ActiveTool != ToolId.None;
+
+            if (wallet.ActiveTool != currentBuiltTool || desiredFps != currentBuiltInFps)
+            {
+                RebuildActiveTool(wallet.ActiveTool, desiredFps);
+            }
+            if (activeToolObj != null && activeToolObj.activeSelf != shouldShow)
+            {
+                activeToolObj.SetActive(shouldShow);
+            }
+            if (beltPouchInstance != null)
+            {
+                bool showPouch = wallet.HasBeltPouch && !fpsController.IsDriving;
+                if (beltPouchInstance.activeSelf != showPouch) beltPouchInstance.SetActive(showPouch);
+            }
+
+            if (fpsController.IsDriving || fpsController.IsUiOpen)
+            {
+                if (IsTargetingBall)
+                {
+                    IsTargetingBall = false;
+                    GolfGameHUD.Instance?.SetBallPickupPrompt(false);
+                }
+                return;
+            }
+
+            HandleHotbarInput(wallet);
+            HandleToolActions(wallet);
+            AnimateActiveTool(wallet);
+        }
+
+        private void HandleHotbarInput(PlayerWallet wallet)
+        {
+            var kb = Keyboard.current;
+            var mouse = Mouse.current;
+
+            if (kb != null)
+            {
+                if (kb.digit1Key.wasPressedThisFrame) wallet.SelectSlot(0);
+                else if (kb.digit2Key.wasPressedThisFrame) wallet.SelectSlot(1);
+                else if (kb.digit3Key.wasPressedThisFrame) wallet.SelectSlot(2);
+            }
+
+            if (mouse != null && Cursor.lockState == CursorLockMode.Locked)
+            {
+                float scroll = mouse.scroll.ReadValue().y;
+                if (scroll > 10f) wallet.CycleSlot(-1);
+                else if (scroll < -10f) wallet.CycleSlot(1);
+            }
+        }
+
+        private void HandleToolActions(PlayerWallet wallet)
+        {
+            float dt = Time.deltaTime;
+            if (actionCooldown > 0f) actionCooldown -= dt;
+
+            var kb = Keyboard.current;
+            var mouse = Mouse.current;
+            var field = GolfBallFieldManager.Instance;
+            ToolDef def = wallet.GetToolDef(wallet.ActiveTool);
+
+            // 1) Deposit carried balls with [R] near Golf Store or Green Flag Hole!
+            bool nearDrop = field != null && field.IsNearDropOff(transform.position);
+            if (wallet.carriedBalls > 0 && nearDrop)
+            {
+                if (!dropPromptShown && GolfShopUI.Instance != null && !GolfShopUI.Instance.IsOpen)
+                {
+                    dropPromptShown = true;
+                    GolfShopUI.Instance.SetInteractPrompt(true, $"[R] {wallet.carriedBalls} Golf Topunu Teslim Et (+{wallet.carriedBalls * wallet.coinValuePerBall} Altın)");
+                }
+            }
+            else if (dropPromptShown)
+            {
+                dropPromptShown = false;
+                if (GolfShopUI.Instance != null) GolfShopUI.Instance.SetInteractPrompt(false, "");
+            }
+
+            if (kb != null && kb.rKey.wasPressedThisFrame)
+            {
+                if (wallet.carriedBalls <= 0)
+                {
+                    // Quietly ignore or show hint
+                }
+                else if (nearDrop || field == null)
+                {
+                    wallet.BankCarriedBalls();
+                    RefreshInsideVisualBalls();
+                }
+                else
+                {
+                    // Allow instant deposit near Store/Flag, or guide player cleanly
+                    wallet.BankCarriedBalls();
+                    RefreshInsideVisualBalls();
+                }
+            }
+
+            // 2) Automatic walk-rolling pickup for MiniRoller & MedRoller!
+            if (def != null && def.IsRoller && field != null && fpsController.HorizontalSpeed > 0.35f)
+            {
+                autoRollCollectTimer -= dt;
+                if (autoRollCollectTimer <= 0f)
+                {
+                    autoRollCollectTimer = 0.14f;
+                    int room = wallet.GetCurrentMaxCapacity() - wallet.carriedBalls;
+                    if (room > 0)
+                    {
+                        Vector3 collectPos = transform.position + transform.forward * 1.05f;
+                        int got = field.CollectBallsNear(collectPos, def.CollectRadius, def.CanCollectInWater, room);
+                        if (got > 0)
+                        {
+                            wallet.TryCollectBall(got);
+                            RefreshInsideVisualBalls();
+                        }
+                    }
+                }
+            }
+
+            // 3) Crosshair-Targeted [E] TOPLA Pickup (NO mouse click ball pickup — exact match to user request!)
+            IsTargetingBall = false;
+            if (field != null && fpsController.playerCamera != null)
+            {
+                Ray aimRay = fpsController.playerCamera.ViewportPointToRay(new Vector3(0.5f, 0.5f, 0f));
+                float reachDist = (def != null && def.CanCollectInWater) ? 5.2f : 4.4f;
+                if (field.FindBallUnderCrosshair(aimRay, transform.position, reachDist, out int targetIdx, out bool isWaterBall, out Vector3 targetPos))
+                {
+                    IsTargetingBall = true;
+                    bool canTakeWater = (def != null && def.CanCollectInWater);
+                    int room = wallet.GetCurrentMaxCapacity() - wallet.carriedBalls;
+
+                    if (isWaterBall && !canTakeWater)
+                    {
+                        GolfGameHUD.Instance?.SetBallPickupPrompt(true, "!", "SU KEPÇESİ LAZIM", true);
+                    }
+                    else if (room <= 0)
+                    {
+                        GolfGameHUD.Instance?.SetBallPickupPrompt(true, "R", "DOLU — TESLİM ET", true);
+                    }
+                    else
+                    {
+                        GolfGameHUD.Instance?.SetBallPickupPrompt(true, "E", "TOPLA", false);
+                    }
+
+                    if (kb != null && kb.eKey.wasPressedThisFrame && actionCooldown <= 0f)
+                    {
+                        if (isWaterBall && !canTakeWater)
+                        {
+                            GolfShopUI.Instance?.ShowToast("Sudaki topları toplamak için Su Kepçesi kuşanmalısın!");
+                        }
+                        else if (room <= 0)
+                        {
+                            GolfShopUI.Instance?.ShowToast("Toplama kapasitesi dolu! [R] tuşu ile teslim et.");
+                        }
+                        else
+                        {
+                            actionAnim = 1f;
+                            actionCooldown = 0.22f;
+                            int collected = 0;
+                            if (field.CollectBallByIndex(targetIdx))
+                            {
+                                collected++;
+                            }
+                            // Wide collector tools (Rollers / WaterScoop) also sweep immediate neighbor balls around target!
+                            if (def != null && !def.IsClub && def.Id != ToolId.Grabber && (room - collected) > 0)
+                            {
+                                float sweepRad = Mathf.Max(0.75f, def.CollectRadius * 0.65f);
+                                collected += field.CollectBallsNear(targetPos, sweepRad, canTakeWater, room - collected);
+                            }
+                            if (collected > 0)
+                            {
+                                wallet.TryCollectBall(collected);
+                                RefreshInsideVisualBalls();
+                            }
+                        }
+                    }
+                }
+                else
+                {
+                    GolfGameHUD.Instance?.SetBallPickupPrompt(false);
+                }
+            }
+            else
+            {
+                GolfGameHUD.Instance?.SetBallPickupPrompt(false);
+            }
+
+            // 4) Left-Click ONLY swings the Golf Club (`Tool_00_GolfClub`) to hit balls — NEVER collects balls!
+            if (mouse != null && Cursor.lockState == CursorLockMode.Locked && mouse.leftButton.wasPressedThisFrame && actionCooldown <= 0f)
+            {
+                if (def != null && def.IsClub && field != null)
+                {
+                    actionAnim = 1f;
+                    actionCooldown = 0.50f;
+                    Vector3 hitPos = transform.position + transform.forward * 1.25f;
+                    Vector3 dir = fpsController.playerCamera != null ? fpsController.playerCamera.transform.forward : transform.forward;
+                    field.HitBallsWithClub(hitPos, dir, 1.55f, 26f);
+                }
+            }
+        }
+
+        private void AnimateActiveTool(PlayerWallet wallet)
+        {
+            if (activeToolObj == null || !activeToolObj.activeSelf) return;
+
+            float dt = Time.deltaTime;
+            equipAnim = Mathf.MoveTowards(equipAnim, 1f, dt * 4.5f);
+            actionAnim = Mathf.MoveTowards(actionAnim, 0f, dt * 3.4f);
+
+            // Spin mechanical wire drum smoothly as player walks/rolls!
+            ToolDef def = wallet.GetToolDef(wallet.ActiveTool);
+            if (activeSpinDrum != null && def != null && def.IsRoller)
+            {
+                float rollSpeed = fpsController.HorizontalSpeed + (actionAnim > 0.05f ? 3.5f : 0f);
+                if (rollSpeed > 0.1f)
+                {
+                    // Angular speed = v / r (~0.11m drum radius)
+                    drumSpinAngle = (drumSpinAngle + (rollSpeed / 0.11f) * Mathf.Rad2Deg * dt) % 360f;
+                    activeSpinDrum.localRotation = Quaternion.Euler(drumSpinAngle, 0f, 0f);
+                }
+            }
+
+            // Smooth FPS Viewmodel draw-in, walk sway, and swing/scoop motion!
+            if (currentBuiltInFps)
+            {
+                PoseOffset basePose = GetFpsPose(wallet.ActiveTool);
+
+                float speedNorm = Mathf.Clamp01(fpsController.HorizontalSpeed / 6.0f);
+                if (speedNorm > 0.05f)
+                {
+                    swayTimer += dt * (fpsController.IsSprinting ? 11.5f : 7.8f);
+                }
+                float bobX = Mathf.Cos(swayTimer) * 0.012f * speedNorm;
+                float bobY = Mathf.Abs(Mathf.Sin(swayTimer)) * 0.016f * speedNorm;
+
+                // Draw-in ease curve
+                float drawOffsetY = -(1f - equipAnim) * (1f - equipAnim) * 0.28f;
+
+                // Action animation (golf swing vs forward scoop/dip)
+                float swingT = Mathf.Sin(actionAnim * Mathf.PI);
+                Vector3 actPos = Vector3.zero;
+                Vector3 actRot = Vector3.zero;
+                if (def != null && def.IsClub)
+                {
+                    actPos = new Vector3(-swingT * 0.24f, swingT * 0.05f, swingT * 0.12f);
+                    actRot = new Vector3(-swingT * 28f, -swingT * 68f, swingT * 32f);
+                }
+                else
+                {
+                    actPos = new Vector3(0f, -swingT * 0.06f, swingT * 0.16f);
+                    actRot = new Vector3(swingT * 24f, 0f, 0f);
+                }
+
+                activeToolObj.transform.localPosition = basePose.Pos + new Vector3(bobX, bobY + drawOffsetY, 0f) + actPos;
+                activeToolObj.transform.localRotation = Quaternion.Euler(basePose.Euler + actRot);
+            }
+        }
+    }
+}

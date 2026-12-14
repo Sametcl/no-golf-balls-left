@@ -22,7 +22,9 @@ public static class GolfPrototypeBuilder
     private const string UserStoreTexFolder = "Assets/Models/UserExports/textures";
     private const string PlayerAnimatorPath = "Assets/Animations/GolfPlayerAnimator.controller";
     private const string SceneOutputPath = "Assets/Scenes/GolfPrototype.unity";
-    private const string AutoBuildVersionKey = "GolfPrototype_NoCartHopSmoothGround_V83";
+    private const string AutoBuildVersionKey = "GolfPrototype_LargerGolfBalls_V90";
+    private const string ToolsFolder = "Assets/Models/Tools";
+    private const string HudIconsFolder = "Assets/Resources/UI/Icons";
 
     private const string ShoreLinePresetMatPath = "Assets/HardArtcore/ShoreLine/Materials/Presets/Water_Tropical.mat";
     private const string SimpleWaterMatPath = "Assets/UnrealtechnologDev AS Publisher/Simple Water Shader Package/WaterShader/Water.mat";
@@ -296,14 +298,23 @@ public static class GolfPrototypeBuilder
                             changed = true;
                         }
                     }
+                    else if (IsPathDirtMaterialName(mName))
+                    {
+                        var pathMat = GetOrCreateStylizedPathDirtMat(mats[i]);
+                        if (pathMat != null)
+                        {
+                            mats[i] = pathMat;
+                            changed = true;
+                        }
+                    }
                 }
                 if (changed) rend.sharedMaterials = mats;
             }
 
-            // Disable shadow casting on distant/minor merged geometry, pond pebbles & 798 outer fake pines for silky-smooth FPS
+            // Disable shadow casting on distant/minor merged geometry, pond/path pebbles & 798 outer fake pines for silky-smooth FPS
             if (lower.Contains("backdrop") || lower.Contains("terrain_outer") ||
                 lower.Contains("merged_shrubs") || lower.Contains("merged_reeds") ||
-                lower.Contains("merged_pond_pebbles") ||
+                lower.Contains("merged_pond_pebbles") || lower.Contains("merged_path_pebbles") ||
                 lower.Contains("merged_outer_fake_forest") ||
                 lower.Contains("perimeter_terrain_seam_seal") ||
                 lower.Contains("custom_perimeter_fence"))
@@ -318,18 +329,18 @@ public static class GolfPrototypeBuilder
                 lower.Contains("paths_and_fences") || lower.Contains("custom_shop_paths") ||
                 lower.Contains("shop_gravel_courtyard") ||
                 lower.Contains("perimeter_fence") || lower.Contains("river_rock_cave") ||
-                lower.Contains("cave_rock") || lower.Contains("cave_rough") ||
+                lower.Contains("cave_rock") || lower.Contains("cave_rough") || lower.Contains("cave_riverbed") ||
                 lower.Contains("merged_rocks"))
             {
                 if (lower.Contains("perimeter_fence") && rend != null)
                 {
                     rend.shadowCastingMode = ShadowCastingMode.Off;
                 }
-                // Assign drivable ground, paths, cave roof & bridges to dedicated "Ground" layer for clean wheel raycasting!
+                // Assign drivable ground, paths, cave roof, riverbed & bridges to dedicated "Ground" layer for clean wheel raycasting!
                 if (lower.Contains("ground_fairway") || lower.Contains("bunker") || lower.Contains("cup") ||
                     lower.Contains("bridge") || lower.Contains("paths_and_fences") ||
                     lower.Contains("custom_shop_paths") || lower.Contains("shop_gravel_courtyard") ||
-                    lower.Contains("cave_rough"))
+                    lower.Contains("cave_rough") || lower.Contains("cave_riverbed"))
                 {
                     int gLayer = EnsureBoundaryLayer("Ground", 10);
                     if (gLayer >= 0) child.gameObject.layer = gLayer;
@@ -433,12 +444,16 @@ public static class GolfPrototypeBuilder
 
         var cam = camObj.AddComponent<Camera>();
         cam.fieldOfView = 68f;
-        cam.nearClipPlane = 0.05f; // Tight near-clip eliminates slicing through water surface at waterline!
-        cam.farClipPlane = 2500f; // Wide far clip so distant mountains NEVER disappear/pop in while moving!
+        cam.nearClipPlane = 0.08f; // Clean near clip preserves waterline & maximizes depth precision!
+        cam.farClipPlane = 1200f;  // Tight far clip doubles Z-buffer precision across distant GolfStore & cliffs!
+        cam.allowMSAA = true;
         var camData = camObj.AddComponent<UniversalAdditionalCameraData>();
         camData.renderPostProcessing = true;
         camData.requiresDepthOption = CameraOverrideOption.On;
         camData.requiresColorOption = CameraOverrideOption.On;
+        camData.antialiasing = AntialiasingMode.SubpixelMorphologicalAntiAliasing;
+        camData.antialiasingQuality = AntialiasingQuality.High;
+        camData.stopNaN = true;
         camObj.AddComponent<AudioListener>();
 
         // Underwater atmosphere controller (switches fog & screen tint cleanly whenever camera dips under water!)
@@ -474,12 +489,28 @@ public static class GolfPrototypeBuilder
         playerWaterFx.spawnSplashDroplets = true;
 
         // ------------------------------------------------------------------
-        // 5b. Shop Manager (PlayerWallet + GolfShopUI) & New Input EventSystem
+        // 5b. Faz 1 3D Tools Equipping + Collectable Golf Balls + HUD + Shop
         // ------------------------------------------------------------------
+        ConfigureHudIconSprites();
+
+        var toolCtrl = playerObj.AddComponent<PlayerToolController>();
+        toolCtrl.fpsController       = fps;
+        toolCtrl.prefabGolfClub      = LoadToolFbxAsset($"{ToolsFolder}/Tool_00_GolfClub.fbx");
+        toolCtrl.prefabGrabber       = LoadToolFbxAsset($"{ToolsFolder}/Tool_01_Grabber.fbx");
+        toolCtrl.prefabBeltPouch     = LoadToolFbxAsset($"{ToolsFolder}/Tool_01_BeltPouch.fbx");
+        toolCtrl.prefabMiniRoller    = LoadToolFbxAsset($"{ToolsFolder}/Tool_02_MiniRoller.fbx");
+        toolCtrl.prefabWaterScoopNet = LoadToolFbxAsset($"{ToolsFolder}/Tool_03_WaterScoopNet.fbx");
+        toolCtrl.prefabMedRoller     = LoadToolFbxAsset($"{ToolsFolder}/Tool_04_MedRoller.fbx");
+
+        var ballMgrObj = new GameObject("GolfBallFieldManager");
+        var ballMgr = ballMgrObj.AddComponent<GolfBallFieldManager>();
+        ballMgr.ballVisualRadius = 0.078f;
+
         var shopMgrObj = new GameObject("ShopManager");
         var wallet = shopMgrObj.AddComponent<PlayerWallet>();
         wallet.playerController = fps;
         wallet.playerBodyRenderer = playerBodyRend;
+        shopMgrObj.AddComponent<GolfGameHUD>();
         shopMgrObj.AddComponent<GolfShopUI>();
 
         var esObj = new GameObject("EventSystem");
@@ -803,14 +834,15 @@ public static class GolfPrototypeBuilder
         {
             mat.SetTexture("_MetallicGlossMap", metSmooth);
             mat.EnableKeyword("_METALLICSPECGLOSSMAP");
-            if (mat.HasProperty("_Metallic")) mat.SetFloat("_Metallic", 1.0f);
-            if (mat.HasProperty("_Smoothness")) mat.SetFloat("_Smoothness", 0.85f);
+            if (mat.HasProperty("_Metallic")) mat.SetFloat("_Metallic", 0.65f);
+            // Restrained satin smoothness eliminates harsh specular aliasing / sparkling on Golf Store wood & roof slats at distance!
+            if (mat.HasProperty("_Smoothness")) mat.SetFloat("_Smoothness", 0.38f);
         }
 
         if (emission != null && mat.HasProperty("_EmissionMap"))
         {
             mat.SetTexture("_EmissionMap", emission);
-            mat.SetColor("_EmissionColor", new Color(1.35f, 1.35f, 1.35f, 1f));
+            mat.SetColor("_EmissionColor", new Color(1.06f, 1.06f, 1.06f, 1f));
             mat.EnableKeyword("_EMISSION");
             mat.globalIlluminationFlags = MaterialGlobalIlluminationFlags.RealtimeEmissive;
         }
@@ -1783,6 +1815,59 @@ public static class GolfPrototypeBuilder
         return mat;
     }
 
+    private static bool IsPathDirtMaterialName(string matName)
+    {
+        if (string.IsNullOrEmpty(matName)) return false;
+        string lower = matName.ToLowerInvariant();
+        if (lower.Contains("pebble")) return false;
+        return lower.Contains("env_path_gravel") || lower.Contains("env_path_track") || lower.Contains("env_path_edge");
+    }
+
+    private static Material GetOrCreateStylizedPathDirtMat(Material sourceMat)
+    {
+        if (sourceMat == null) return null;
+        Shader pathShader = Shader.Find("Custom/URP_StylizedPathDirt");
+        if (pathShader == null) return null;
+
+        EnsureFolder("Assets", "Materials");
+        EnsureFolder("Assets/Materials", "CustomMap");
+
+        string cleanName = sourceMat.name.Replace(" (Instance)", "").Trim();
+        if (cleanName.StartsWith("Path_")) cleanName = cleanName.Substring(5);
+        string safeFile = cleanName.Replace('.', '_').Replace(' ', '_');
+        string matPath = $"Assets/Materials/CustomMap/Path_{safeFile}.mat";
+
+        Color baseCol = new Color(0.76f, 0.61f, 0.41f, 1f);
+        if (sourceMat.HasProperty("_BaseColor")) baseCol = sourceMat.GetColor("_BaseColor");
+        else if (sourceMat.HasProperty("_Color")) baseCol = sourceMat.GetColor("_Color");
+
+        var mat = AssetDatabase.LoadAssetAtPath<Material>(matPath);
+        if (mat == null)
+        {
+            mat = new Material(pathShader) { name = $"Path_{cleanName}" };
+            AssetDatabase.CreateAsset(mat, matPath);
+        }
+        else if (mat.shader != pathShader)
+        {
+            mat.shader = pathShader;
+        }
+
+        mat.SetColor("_BaseColor", baseCol);
+        mat.SetColor("_LightPatchTint", new Color(1.09f, 1.07f, 0.99f, 1f));
+        mat.SetColor("_DarkPatchTint",  new Color(0.87f, 0.84f, 0.80f, 1f));
+        mat.SetFloat("_MacroScale", 0.055f);
+        mat.SetFloat("_MacroStrength", 0.14f);
+        mat.SetFloat("_GrainScale", 0.85f);
+        mat.SetFloat("_GrainStrength", 0.08f);
+        mat.enableInstancing = true;
+
+        Texture2D noiseTex = GetOrCreateTurfDetailNoiseTex();
+        if (noiseTex != null) mat.SetTexture("_DetailNoiseTex", noiseTex);
+
+        EditorUtility.SetDirty(mat);
+        return mat;
+    }
+
     private static bool IsGolfTurfMaterialName(string matName)
     {
         if (string.IsNullOrEmpty(matName)) return false;
@@ -1945,8 +2030,10 @@ public static class GolfPrototypeBuilder
         {
             importer.sRGBTexture = false;
             importer.wrapMode = TextureWrapMode.Repeat;
-            importer.filterMode = FilterMode.Bilinear;
+            importer.filterMode = FilterMode.Trilinear;
+            importer.anisoLevel = 16;
             importer.mipmapEnabled = true;
+            importer.mipmapFilter = TextureImporterMipFilter.KaiserFilter;
             importer.textureCompression = TextureImporterCompression.Uncompressed;
             importer.SaveAndReimport();
         }
@@ -2179,13 +2266,13 @@ public static class GolfPrototypeBuilder
         RenderSettings.ambientEquatorColor = new Color(0.56f, 0.66f, 0.58f);
         RenderSettings.ambientGroundColor = new Color(0.24f, 0.30f, 0.22f);
 
-        // Smooth hardware per-pixel alpine distance fog: crystal-clear inside playable course (0..95m),
-        // seamlessly fading outer pine forest & mountain massifs into an endless horizon with ZERO flat-plane mist lines!
+        // Smooth hardware per-pixel alpine distance fog: crystal-clear across the ENTIRE playable course & Golf Store (0..150m),
+        // seamlessly fading outer pine forest & mountain massifs into an endless horizon with ZERO haze on playable landmarks!
         RenderSettings.fog = true;
         RenderSettings.fogMode = FogMode.Linear;
         RenderSettings.fogColor = new Color(0.76f, 0.88f, 0.94f);
-        RenderSettings.fogStartDistance = 95f;
-        RenderSettings.fogEndDistance = 410f;
+        RenderSettings.fogStartDistance = 150f;
+        RenderSettings.fogEndDistance = 500f;
     }
 
     private static void BuildOuterPerimeterMist()
@@ -2328,39 +2415,60 @@ public static class GolfPrototypeBuilder
         EnsureFolder("Assets", "Settings");
         string profilePath = "Assets/Settings/GolfAtmosphereProfile.asset";
         var profile = AssetDatabase.LoadAssetAtPath<VolumeProfile>(profilePath);
-        if (profile == null)
+        bool needsRebuild = profile == null || profile.components == null || profile.components.Count == 0;
+        if (!needsRebuild)
         {
+            foreach (var c in profile.components)
+            {
+                if (c == null) { needsRebuild = true; break; }
+            }
+        }
+
+        if (needsRebuild)
+        {
+            if (profile != null)
+            {
+                AssetDatabase.DeleteAsset(profilePath);
+            }
             profile = ScriptableObject.CreateInstance<VolumeProfile>();
+            AssetDatabase.CreateAsset(profile, profilePath);
 
             var tonemap = profile.Add<Tonemapping>(true);
             tonemap.mode.overrideState = true;
             tonemap.mode.value = TonemappingMode.ACES;
+            AssetDatabase.AddObjectToAsset(tonemap, profile);
 
+            // Crisp, restrained bloom (threshold 1.18, low scatter) so Golf Store signage & roofs stay RAZOR-SHARP without bloom haze!
             var bloom = profile.Add<Bloom>(true);
             bloom.threshold.overrideState = true;
-            bloom.threshold.value = 0.95f;
+            bloom.threshold.value = 1.18f;
             bloom.intensity.overrideState = true;
-            bloom.intensity.value = 0.30f;
+            bloom.intensity.value = 0.14f;
             bloom.scatter.overrideState = true;
-            bloom.scatter.value = 0.65f;
+            bloom.scatter.value = 0.45f;
+            AssetDatabase.AddObjectToAsset(bloom, profile);
 
             var colorAdj = profile.Add<ColorAdjustments>(true);
             colorAdj.postExposure.overrideState = true;
-            colorAdj.postExposure.value = 0.12f;
+            colorAdj.postExposure.value = 0.08f;
             colorAdj.contrast.overrideState = true;
-            colorAdj.contrast.value = 10f;
+            colorAdj.contrast.value = 8f;
             colorAdj.saturation.overrideState = true;
-            colorAdj.saturation.value = 12f;
+            colorAdj.saturation.value = 10f;
+            AssetDatabase.AddObjectToAsset(colorAdj, profile);
 
             var vignette = profile.Add<Vignette>(true);
             vignette.intensity.overrideState = true;
-            vignette.intensity.value = 0.14f;
+            vignette.intensity.value = 0.10f;
             vignette.smoothness.overrideState = true;
-            vignette.smoothness.value = 0.4f;
+            vignette.smoothness.value = 0.35f;
+            AssetDatabase.AddObjectToAsset(vignette, profile);
 
-            AssetDatabase.CreateAsset(profile, profilePath);
+            EditorUtility.SetDirty(profile);
             AssetDatabase.SaveAssets();
         }
+
+        QualitySettings.anisotropicFiltering = AnisotropicFiltering.ForceEnable;
 
         var volObj = new GameObject("GlobalAtmosphereVolume");
         var vol = volObj.AddComponent<Volume>();
@@ -2630,6 +2738,56 @@ public static class GolfPrototypeBuilder
             AssetDatabase.CreateAsset(mat, path);
         }
         return mat;
+    }
+
+    private static void ConfigureHudIconSprites()
+    {
+        if (!AssetDatabase.IsValidFolder(HudIconsFolder))
+        {
+            AssetDatabase.Refresh();
+            if (!AssetDatabase.IsValidFolder(HudIconsFolder)) return;
+        }
+
+        string[] guids = AssetDatabase.FindAssets("t:Texture2D", new[] { HudIconsFolder });
+        foreach (string guid in guids)
+        {
+            string p = AssetDatabase.GUIDToAssetPath(guid);
+            var ti = AssetImporter.GetAtPath(p) as TextureImporter;
+            if (ti == null) continue;
+            bool dirty = false;
+            if (ti.textureType != TextureImporterType.Sprite) { ti.textureType = TextureImporterType.Sprite; dirty = true; }
+            if (!ti.alphaIsTransparency) { ti.alphaIsTransparency = true; dirty = true; }
+            if (ti.mipmapEnabled) { ti.mipmapEnabled = false; dirty = true; }
+            if (ti.filterMode != FilterMode.Bilinear) { ti.filterMode = FilterMode.Bilinear; dirty = true; }
+            if (ti.textureCompression != TextureImporterCompression.Uncompressed) { ti.textureCompression = TextureImporterCompression.Uncompressed; dirty = true; }
+            if (dirty) ti.SaveAndReimport();
+        }
+    }
+
+    private static GameObject LoadToolFbxAsset(string assetPath)
+    {
+        var importer = AssetImporter.GetAtPath(assetPath) as ModelImporter;
+        if (importer != null)
+        {
+            bool dirty = false;
+            if (importer.materialImportMode != ModelImporterMaterialImportMode.ImportViaMaterialDescription)
+            {
+                importer.materialImportMode = ModelImporterMaterialImportMode.ImportViaMaterialDescription;
+                dirty = true;
+            }
+            if (importer.importNormals != ModelImporterNormals.Import)
+            {
+                importer.importNormals = ModelImporterNormals.Import;
+                dirty = true;
+            }
+            if (dirty) importer.SaveAndReimport();
+        }
+        var asset = AssetDatabase.LoadAssetAtPath<GameObject>(assetPath);
+        if (asset == null)
+        {
+            Debug.LogWarning($"[GolfPrototypeBuilder] Tool FBX yüklenemedi: {assetPath}");
+        }
+        return asset;
     }
 
     private static void EnsureFolder(string parent, string child)

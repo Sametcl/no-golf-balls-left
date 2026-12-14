@@ -312,7 +312,7 @@ namespace GolfPrototype
                 }
             }
 
-            if (near && enterCooldown <= 0f && kb != null && kb.eKey.wasPressedThisFrame)
+            if (near && enterCooldown <= 0f && !PlayerToolController.IsTargetingBall && kb != null && kb.eKey.wasPressedThisFrame)
             {
                 EnterCart(fps);
             }

@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.InputSystem;
 using UnityEngine.Rendering;
+using UnityEngine.Rendering.Universal;
 
 namespace GolfPrototype
 {
@@ -69,8 +70,20 @@ namespace GolfPrototype
         private readonly List<Renderer> bodyRenderers = new List<Renderer>();
         private bool renderersCached = false;
         private Vector3 visualBaseLocalPos = new Vector3(0f, -0.02f, 0f);
+        private Quaternion visualBaseLocalRot = Quaternion.identity;
         private Vector3 smoothedFpsLocalPivot = new Vector3(0f, 1.46f, 0.12f);
         private bool fpsPivotInitialized = false;
+
+        // Natural Turn-In-Place & Upper-Body Look-Around state (eliminates ice-skating spin while standing!)
+        private float lastMouseYawDelta = 0f;
+        private float visualYawOffset = 0f;
+        private bool isTurningInPlace = false;
+        private float turnDirection = 1f;
+        private bool turnStepLeadRight = true;
+        private float turnStepPhase = 0f;
+        private float turnFootworkWeight = 0f;
+        private float smoothedLookYaw = 0f;
+        private float smoothedLookPitch = 0f;
 
         // Anti-stutter slope grounding & jump state
         private float airborneTime = 0f;
@@ -87,8 +100,8 @@ namespace GolfPrototype
         private bool isDivingUnderwater = false;
         private bool swimBonesCached = false;
         private GUIStyle swimHudStyle;
-        private Transform bHips, bSpine, bHead;
-        private Transform bUpperLegL, bLowerLegL, bUpperLegR, bLowerLegR;
+        private Transform bHips, bSpine, bChest, bNeck, bHead;
+        private Transform bUpperLegL, bLowerLegL, bFootL, bUpperLegR, bLowerLegR, bFootR;
         private Transform bUpperArmL, bLowerArmL, bUpperArmR, bLowerArmR;
         private Quaternion rHips, rSpine, rHead;
         private Quaternion rUpperLegL, rLowerLegL, rUpperLegR, rLowerLegR;
@@ -107,6 +120,10 @@ namespace GolfPrototype
         }
 
         public bool IsDriving => isDriving;
+        public bool IsUiOpen => uiOpen;
+        public bool IsInWater => isInWater;
+        public bool IsSprinting { get; private set; }
+        public float HorizontalSpeed { get; private set; }
 
         /// <summary>
         /// Safely teleports the CharacterController player to a verified in-bounds point,
@@ -135,9 +152,25 @@ namespace GolfPrototype
             airborneTime = 0f;
             isInWater = false;
             pivotYInitialized = false;
+            ResetTurnInPlaceState();
 
             if (cc != null) cc.enabled = true;
             Physics.SyncTransforms();
+        }
+
+        private void ResetTurnInPlaceState()
+        {
+            lastMouseYawDelta = 0f;
+            visualYawOffset = 0f;
+            isTurningInPlace = false;
+            turnStepPhase = 0f;
+            turnFootworkWeight = 0f;
+            smoothedLookYaw = 0f;
+            smoothedLookPitch = 0f;
+            if (characterVisual != null && renderersCached)
+            {
+                characterVisual.transform.localRotation = visualBaseLocalRot;
+            }
         }
 
         public void SetDrivingMode(bool driving)
@@ -150,6 +183,7 @@ namespace GolfPrototype
             airborneTime = 0f;
             isJumping = false;
             isExitingWaterJump = false;
+            ResetTurnInPlaceState();
 
             if (wasInWater)
             {
@@ -162,6 +196,7 @@ namespace GolfPrototype
                 {
                     characterVisual.SetActive(true);
                     characterVisual.transform.localPosition = visualBaseLocalPos;
+                    characterVisual.transform.localRotation = visualBaseLocalRot;
                     SetHeadShadowOnlyMode(false);
                 }
                 if (characterAnimator != null)
@@ -250,6 +285,19 @@ namespace GolfPrototype
             {
                 playerCamera = GetComponentInChildren<Camera>();
             }
+            // Enforce crisp 16x Anisotropic Filtering + 4x MSAA + SMAA High so Golf Store & distant hills never blur or shimmer!
+            QualitySettings.anisotropicFiltering = AnisotropicFiltering.ForceEnable;
+            if (playerCamera != null)
+            {
+                playerCamera.allowMSAA = true;
+                var uacd = playerCamera.GetComponent<UniversalAdditionalCameraData>();
+                if (uacd != null)
+                {
+                    uacd.antialiasing = AntialiasingMode.SubpixelMorphologicalAntiAliasing;
+                    uacd.antialiasingQuality = AntialiasingQuality.High;
+                    uacd.stopNaN = true;
+                }
+            }
             if (cameraPivot == null && playerCamera != null)
             {
                 cameraPivot = playerCamera.transform.parent;
@@ -279,15 +327,23 @@ namespace GolfPrototype
         {
             if (isDriving)
             {
+                IsSprinting = false;
+                HorizontalSpeed = 0f;
+                lastMouseYawDelta = 0f;
                 return;
             }
 
             if (uiOpen)
             {
+                IsSprinting = false;
+                HorizontalSpeed = 0f;
+                lastMouseYawDelta = 0f;
+                turnFootworkWeight = Mathf.MoveTowards(turnFootworkWeight, 0f, Time.deltaTime * 10f);
                 UpdateCharacterAnimation(0f, 0f, 0f, !isInWater, isInWater);
                 return;
             }
 
+            lastMouseYawDelta = 0f;
             HandleCursorAndModeToggle();
             if (cursorLocked)
             {
@@ -326,16 +382,22 @@ namespace GolfPrototype
                     ApplyProceduralSwimPose();
                 }
             }
-            else if (!isThirdPerson && !isInWater && swimBonesCached && animSpeedParam > 0.08f)
+            else if (!isInWater && swimBonesCached)
             {
-                // Subtle natural athletic forearm lift ONLY in FPS while walking on land so white golf gloves
-                // enter the lower view edges organically (zero effect in TPS!)
-                float walkCarry = Mathf.Clamp01(animSpeedParam * 1.4f) * (1f - Mathf.Clamp01((animSpeedParam - 0.65f) / 0.35f) * 0.55f);
-                if (walkCarry > 0.02f)
+                // 1) Natural head/shoulder look-around & grounded alternating footwork during Turn-In-Place!
+                ApplyIdleLookAndTurnPose();
+
+                // 2) Subtle natural athletic forearm lift ONLY in FPS while walking on land so white golf gloves
+                //    enter the lower view edges organically (zero effect in TPS!)
+                if (!isThirdPerson && animSpeedParam > 0.08f)
                 {
-                    float liftDeg = -16f * walkCarry;
-                    if (bLowerArmL != null) bLowerArmL.rotation = Quaternion.AngleAxis(liftDeg, transform.right) * bLowerArmL.rotation;
-                    if (bLowerArmR != null) bLowerArmR.rotation = Quaternion.AngleAxis(liftDeg, transform.right) * bLowerArmR.rotation;
+                    float walkCarry = Mathf.Clamp01(animSpeedParam * 1.4f) * (1f - Mathf.Clamp01((animSpeedParam - 0.65f) / 0.35f) * 0.55f);
+                    if (walkCarry > 0.02f)
+                    {
+                        float liftDeg = -16f * walkCarry;
+                        if (bLowerArmL != null) bLowerArmL.rotation = Quaternion.AngleAxis(liftDeg, transform.right) * bLowerArmL.rotation;
+                        if (bLowerArmR != null) bLowerArmR.rotation = Quaternion.AngleAxis(liftDeg, transform.right) * bLowerArmR.rotation;
+                    }
                 }
             }
 
@@ -354,7 +416,7 @@ namespace GolfPrototype
                     SetCursorLock(false);
                 }
 
-                if (kb.vKey.wasPressedThisFrame || kb.tabKey.wasPressedThisFrame)
+                if (kb.vKey.wasPressedThisFrame)
                 {
                     isThirdPerson = !isThirdPerson;
                     ApplyViewModeVisuals();
@@ -374,6 +436,7 @@ namespace GolfPrototype
             if (!renderersCached)
             {
                 visualBaseLocalPos = characterVisual.transform.localPosition;
+                visualBaseLocalRot = characterVisual.transform.localRotation;
                 headRenderers.Clear();
                 bodyRenderers.Clear();
                 foreach (var r in characterVisual.GetComponentsInChildren<Renderer>(true))
@@ -416,6 +479,7 @@ namespace GolfPrototype
         private void ApplyViewModeVisuals()
         {
             CacheCharacterRenderersAndBones();
+            ResetTurnInPlaceState();
 
             float targetDist = isThirdPerson ? Mathf.Abs(tpsCamOffset.z) : 0f;
             currentTpsDistance = targetDist;
@@ -479,7 +543,8 @@ namespace GolfPrototype
             if (mouse == null || cameraPivot == null) return;
 
             Vector2 delta = mouse.delta.ReadValue();
-            transform.Rotate(Vector3.up, delta.x * mouseSensitivity);
+            lastMouseYawDelta = delta.x * mouseSensitivity;
+            transform.Rotate(Vector3.up, lastMouseYawDelta);
 
             float minP = isThirdPerson ? -35f : minPitch;
             float maxP = isThirdPerson ? 65f : maxPitch;
@@ -513,6 +578,8 @@ namespace GolfPrototype
             Vector3 moveDir = transform.right * moveX + transform.forward * moveZ;
             if (moveDir.sqrMagnitude > 1f) moveDir.Normalize();
             bool hasMoveInput = moveDir.sqrMagnitude > 0.01f;
+            IsSprinting = sprint && hasMoveInput;
+            HorizontalSpeed = hasMoveInput ? (sprint ? sprintSpeed : walkSpeed) : 0f;
 
             // Check water surface directly above/below player (38m ray range supports full deep underwater diving!)
             isInWater = false;
@@ -736,6 +803,198 @@ namespace GolfPrototype
             {
                 bobTimer = 0f;
             }
+
+            // Natural grounded Turn-In-Place (keeps feet planted during small looks, steps organically beyond deadzone!)
+            bool standingGrounded = !isInWater && !isJumping && !isExitingWaterJump && (cc.isGrounded || airborneTime < 0.22f);
+            UpdateTurnInPlace(hasMoveInput, standingGrounded, dt);
+        }
+
+        private void UpdateTurnInPlace(bool hasMoveInput, bool grounded, float dt)
+        {
+            if (characterVisual == null) return;
+            CacheCharacterRenderersAndBones();
+
+            if (hasMoveInput || isInWater || !grounded)
+            {
+                // Rapidly & smoothly align lower body into movement/swim/jump direction (zero snapping!)
+                isTurningInPlace = false;
+                float alignSpeed = Mathf.Max(260f, Mathf.Abs(visualYawOffset) * 12f);
+                visualYawOffset = Mathf.MoveTowards(visualYawOffset, 0f, alignSpeed * dt);
+                turnFootworkWeight = Mathf.MoveTowards(turnFootworkWeight, 0f, dt * 12f);
+                characterVisual.transform.localRotation = visualBaseLocalRot * Quaternion.Euler(0f, visualYawOffset, 0f);
+                return;
+            }
+
+            // Standing still on land: counter-rotate visual yaw so sneakers stay 100% glued to turf (ZERO sliding!)
+            visualYawOffset = Mathf.DeltaAngle(0f, visualYawOffset - lastMouseYawDelta);
+            visualYawOffset = Mathf.Clamp(visualYawOffset, -92f, 92f);
+
+            float triggerDeg = isThirdPerson ? 48f : 36f;
+            if (!isTurningInPlace && Mathf.Abs(visualYawOffset) >= triggerDeg)
+            {
+                isTurningInPlace = true;
+                turnDirection = visualYawOffset < 0f ? 1f : -1f; // +1 = turn RIGHT clockwise, -1 = turn LEFT
+                turnStepLeadRight = (turnDirection > 0f);
+                turnStepPhase = 0f;
+            }
+
+            if (isTurningInPlace)
+            {
+                turnDirection = visualYawOffset < 0f ? 1f : -1f;
+                float absRem = Mathf.Abs(visualYawOffset);
+
+                // Human step-pivot rhythm: accelerates slightly while lead foot is lifted, settles cleanly on plant!
+                float baseSpeed = Mathf.Clamp(165f + absRem * 3.4f, 175f, 460f);
+                float stepPulse = 0.72f + 0.48f * Mathf.Abs(Mathf.Sin(turnStepPhase));
+                float stepDeg = Mathf.Min(absRem, baseSpeed * stepPulse * dt);
+
+                visualYawOffset = Mathf.MoveTowards(visualYawOffset, 0f, stepDeg);
+                turnStepPhase += (stepDeg / 50f) * Mathf.PI;
+                turnFootworkWeight = Mathf.MoveTowards(turnFootworkWeight, 1f, dt * 11f);
+
+                if (Mathf.Abs(visualYawOffset) <= 1.2f)
+                {
+                    visualYawOffset = 0f;
+                    isTurningInPlace = false;
+                }
+            }
+            else
+            {
+                // Smoothly plant any mid-step foot back flat on the grass!
+                turnFootworkWeight = Mathf.MoveTowards(turnFootworkWeight, 0f, dt * 9f);
+            }
+
+            characterVisual.transform.localRotation = visualBaseLocalRot * Quaternion.Euler(0f, visualYawOffset, 0f);
+        }
+
+        private void ApplyIdleLookAndTurnPose()
+        {
+            if (characterVisual == null || !swimBonesCached) return;
+
+            float dt = Time.deltaTime;
+            Transform visTr = characterVisual.transform;
+            Vector3 visUp    = visTr.up;
+            Vector3 visRight = visTr.right;
+            Vector3 visFwd   = visTr.forward;
+
+            // 1) Smooth organic Upper-Body Look-Around (Head -> Neck -> Chest -> Spine follow camera while feet stay planted!)
+            float targetLookYaw = Mathf.Clamp(-visualYawOffset, -76f, 76f);
+            smoothedLookYaw = Mathf.Lerp(smoothedLookYaw, targetLookYaw, 1f - Mathf.Exp(-14f * dt));
+            if (Mathf.Abs(smoothedLookYaw) < 0.05f && Mathf.Abs(targetLookYaw) < 0.05f) smoothedLookYaw = 0f;
+
+            float targetLookPitch = (isThirdPerson && animSpeedParam < 0.15f) ? Mathf.Clamp(pitch, -24f, 30f) * 0.48f : 0f;
+            smoothedLookPitch = Mathf.Lerp(smoothedLookPitch, targetLookPitch, 1f - Mathf.Exp(-11f * dt));
+            if (Mathf.Abs(smoothedLookPitch) < 0.05f && Mathf.Abs(targetLookPitch) < 0.05f) smoothedLookPitch = 0f;
+
+            // 2) Grounded Alternating Footwork during stepped Turn-In-Place (apply Hips FIRST in parent-to-child order!)
+            float liftL = 0f;
+            float liftR = 0f;
+            if (turnFootworkWeight > 0.005f)
+            {
+                float sinP = Mathf.Sin(turnStepPhase);
+                float leadLift  = Mathf.Max(0f,  sinP) * turnFootworkWeight;
+                float trailLift = Mathf.Max(0f, -sinP) * turnFootworkWeight;
+                liftR = turnStepLeadRight ? leadLift : trailLift;
+                liftL = turnStepLeadRight ? trailLift : leadLift;
+
+                if (bHips != null)
+                {
+                    // Subtle weight shift onto planted standing leg + athletic pelvic anticipation!
+                    float hipRoll  = 3.2f * (liftR - liftL);
+                    float hipTwist = 4.5f * (liftR - liftL) * turnDirection;
+                    Quaternion hipDelta = Quaternion.AngleAxis(hipTwist, visUp) * Quaternion.AngleAxis(hipRoll, visFwd);
+                    bHips.rotation = hipDelta * bHips.rotation;
+                }
+            }
+
+            // 3) Distribute Look-Around Yaw & Pitch anatomically up the spine (Parent -> Child order!)
+            if (Mathf.Abs(smoothedLookYaw) > 0.05f || Mathf.Abs(smoothedLookPitch) > 0.05f)
+            {
+                float spineShare = bChest != null ? 0.12f : 0.34f;
+                float chestShare = bChest != null ? 0.22f : 0.0f;
+                float neckShare  = bNeck  != null ? 0.26f : 0.0f;
+                float headShare  = bNeck  != null ? 0.40f : 0.66f;
+
+                if (bSpine != null && Mathf.Abs(smoothedLookYaw) > 0.05f)
+                {
+                    bSpine.rotation = Quaternion.AngleAxis(smoothedLookYaw * spineShare, visUp) * bSpine.rotation;
+                }
+                if (bChest != null && Mathf.Abs(smoothedLookYaw) > 0.05f)
+                {
+                    bChest.rotation = Quaternion.AngleAxis(smoothedLookYaw * chestShare, visUp) * bChest.rotation;
+                }
+
+                // In TPS, rotate Neck + Head naturally toward camera target (in FPS Head is ShadowsOnly)
+                if (isThirdPerson)
+                {
+                    Vector3 headRight = Quaternion.AngleAxis(smoothedLookYaw * 0.60f, visUp) * visRight;
+                    if (bNeck != null)
+                    {
+                        bNeck.rotation = Quaternion.AngleAxis(smoothedLookYaw * neckShare, visUp)
+                                       * Quaternion.AngleAxis(smoothedLookPitch * 0.35f, headRight)
+                                       * bNeck.rotation;
+                    }
+                    if (bHead != null)
+                    {
+                        bHead.rotation = Quaternion.AngleAxis(smoothedLookYaw * headShare, visUp)
+                                       * Quaternion.AngleAxis(smoothedLookPitch * 0.65f, headRight)
+                                       * bHead.rotation;
+                    }
+                }
+            }
+
+            // 4) Alternating Foot-Lift, Knee-Bend & Ankle-Level + Subtle Arm Balance during Turn-In-Place!
+            if (turnFootworkWeight > 0.005f)
+            {
+                // Left leg step & planted-pivot soft knee (knee & ankle bend strictly in the turned thigh plane!)
+                float thighL  = -26f * liftL - 5f * liftR;
+                float kneeL   =  48f * liftL + 9f * liftR;
+                float footL   = -18f * liftL - 4f * liftR;
+                float toeYawL = turnDirection * 12f * liftL;
+                Vector3 kneeAxisL = Quaternion.AngleAxis(toeYawL, visUp) * visRight;
+
+                if (bUpperLegL != null)
+                {
+                    bUpperLegL.rotation = Quaternion.AngleAxis(toeYawL, visUp)
+                                        * Quaternion.AngleAxis(thighL, visRight)
+                                        * bUpperLegL.rotation;
+                }
+                if (bLowerLegL != null)
+                {
+                    bLowerLegL.rotation = Quaternion.AngleAxis(kneeL, kneeAxisL) * bLowerLegL.rotation;
+                }
+                if (bFootL != null)
+                {
+                    bFootL.rotation = Quaternion.AngleAxis(footL, kneeAxisL) * bFootL.rotation;
+                }
+
+                // Right leg step & planted-pivot soft knee
+                float thighR  = -26f * liftR - 5f * liftL;
+                float kneeR   =  48f * liftR + 9f * liftL;
+                float footR   = -18f * liftR - 4f * liftL;
+                float toeYawR = turnDirection * 12f * liftR;
+                Vector3 kneeAxisR = Quaternion.AngleAxis(toeYawR, visUp) * visRight;
+
+                if (bUpperLegR != null)
+                {
+                    bUpperLegR.rotation = Quaternion.AngleAxis(toeYawR, visUp)
+                                        * Quaternion.AngleAxis(thighR, visRight)
+                                        * bUpperLegR.rotation;
+                }
+                if (bLowerLegR != null)
+                {
+                    bLowerLegR.rotation = Quaternion.AngleAxis(kneeR, kneeAxisR) * bLowerLegR.rotation;
+                }
+                if (bFootR != null)
+                {
+                    bFootR.rotation = Quaternion.AngleAxis(footR, kneeAxisR) * bFootR.rotation;
+                }
+
+                // Natural subtle arm counter-balance while stepping in place
+                float armSwing = 9.0f * (liftR - liftL);
+                if (bUpperArmL != null) bUpperArmL.rotation = Quaternion.AngleAxis(-armSwing, visRight) * bUpperArmL.rotation;
+                if (bUpperArmR != null) bUpperArmR.rotation = Quaternion.AngleAxis( armSwing, visRight) * bUpperArmR.rotation;
+            }
         }
 
         private bool CheckNearGround()
@@ -874,8 +1133,8 @@ namespace GolfPrototype
         private void CacheSwimBones()
         {
             if (characterVisual == null) return;
-            bHips = bSpine = bHead = null;
-            bUpperLegL = bLowerLegL = bUpperLegR = bLowerLegR = null;
+            bHips = bSpine = bChest = bNeck = bHead = null;
+            bUpperLegL = bLowerLegL = bFootL = bUpperLegR = bLowerLegR = bFootR = null;
             bUpperArmL = bLowerArmL = bUpperArmR = bLowerArmR = null;
 
             foreach (Transform t in characterVisual.GetComponentsInChildren<Transform>(true))
@@ -884,11 +1143,15 @@ namespace GolfPrototype
                 {
                     case "Hips":       bHips = t;      rHips = t.localRotation; break;
                     case "Spine":      bSpine = t;     rSpine = t.localRotation; break;
+                    case "Chest":      bChest = t;     break;
+                    case "Neck":       bNeck = t;      break;
                     case "Head":       bHead = t;      rHead = t.localRotation; break;
                     case "UpperLeg.L": bUpperLegL = t; rUpperLegL = t.localRotation; break;
                     case "LowerLeg.L": bLowerLegL = t; rLowerLegL = t.localRotation; break;
+                    case "Foot.L":     bFootL = t;     break;
                     case "UpperLeg.R": bUpperLegR = t; rUpperLegR = t.localRotation; break;
                     case "LowerLeg.R": bLowerLegR = t; rLowerLegR = t.localRotation; break;
+                    case "Foot.R":     bFootR = t;     break;
                     case "UpperArm.L": bUpperArmL = t; rUpperArmL = t.localRotation; break;
                     case "LowerArm.L": bLowerArmL = t; rLowerArmL = t.localRotation; break;
                     case "UpperArm.R": bUpperArmR = t; rUpperArmR = t.localRotation; break;

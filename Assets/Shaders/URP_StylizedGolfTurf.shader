@@ -114,11 +114,13 @@ Shader "Custom/URP_StylizedGolfTurf"
                 half3 albedo = lerp(_BaseColor.rgb, _BaseColor.rgb * patchTint, _MacroStrength * 3.8h);
                 albedo *= (1.0h + (macroSample.g - 0.5h) * (2.0h * _ClumpStrength));
 
-                // 2) Crisp close-up stylized grass blade grain (B) — hardware mipmaps auto-fade cleanly with distance!
-                albedo *= (1.0h + (grainSample.b - 0.5h) * (2.0h * _GrainStrength));
+                // 2) Crisp close-up stylized grass blade grain (B) — smoothly fades out beyond 18..55m to eliminate distant moire shimmer!
+                half camDist = (half)length(IN.positionWS - _WorldSpaceCameraPos.xyz);
+                half grainFade = saturate(1.0h - (camDist - 18.0h) * (1.0h / 36.0h));
+                albedo *= (1.0h + (grainSample.b - 0.5h) * (2.0h * _GrainStrength * grainFade));
 
-                // Subtle micro-normal relief encoded in (B, A)
-                half2 nOff = (grainSample.ba - 0.5h) * (2.0h * _GrainNormalStrength);
+                // Subtle micro-normal relief encoded in (B, A), fading cleanly with distance
+                half2 nOff = (grainSample.ba - 0.5h) * (2.0h * _GrainNormalStrength * grainFade);
                 half3 normalWS = normalize((half3)IN.normalWS + half3(nOff.x, 0.0h, nOff.y));
 
                 float4 shadowCoord = TransformWorldToShadowCoord(IN.positionWS);
