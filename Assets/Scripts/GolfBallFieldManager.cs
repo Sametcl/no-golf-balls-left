@@ -19,12 +19,20 @@ namespace GolfPrototype
         [Header("Spawning (10,000 Total Balls — Permanent Cleanup!)")]
         public int landBallCount = 9100;
         public int waterBallCount = 900;
+        public int caveWaterBallCount = 130;
+        public int caveLandBallCount = 75;
         public float ballVisualRadius = 0.078f;
         public float spawnSpreadRadius = 120f;
         public bool respawnCollectedBalls = false;
         public float respawnDelay = 90f;
 
         public int TotalSpawnedBalls => balls.Count;
+        public int CollectedBallCount => collectedCount;
+        public int RemainingBallCount => Mathf.Max(0, balls.Count - collectedCount);
+        public event System.Action OnAllBallsCollected;
+
+        private int collectedCount = 0;
+        private bool allBallsCompletedNotified = false;
 
         [Header("GPU Instancing & LOD")]
         public float lod0Distance = 24f;
@@ -371,6 +379,8 @@ namespace GolfPrototype
             balls.Clear();
             flyingIndices.Clear();
             collectedIndices.Clear();
+            collectedCount = 0;
+            allBallsCompletedNotified = false;
 
             Vector3 playerCenter = Vector3.zero;
             var fps = FindFirstObjectByType<FPSController>();
@@ -482,6 +492,88 @@ namespace GolfPrototype
                     if (!TryReserveCell(rx, rz)) continue;
                     AddBall(new Vector3(rx, wHit.point.y - 0.01f, rz), true, (float)rng.NextDouble() * 6.28318f, rng);
                     spawnedWater++;
+                }
+            }
+
+            // 3b) Cave Interior Balls: submerged riverbed balls beneath BOTH River_Water_Surface & Cave_Water_Surface
+            //     (using native Layer 4 "Water" MeshColliders!) + dry curving trail, back rocky shore & crystal cove balls!
+            int spawnedCaveWater = 0;
+            int spawnedCaveLand = 0;
+            var caveShellObj = GameObject.Find("Cave_Shell");
+            Collider caveShellCol = caveShellObj != null ? caveShellObj.GetComponent<Collider>() : null;
+            if (caveShellCol != null)
+            {
+                Bounds sb = caveShellCol.bounds;
+                const int waterLayerMask = 1 << 4;
+
+                // Guaranteed shifted cathedral central & expanded back-right lagoon underwater cluster (X in [126..158], Z in [-32..+14])!
+                int backWaterQuota = Mathf.Min(55, caveWaterBallCount / 2);
+                int spawnedBackWater = 0;
+                for (int a = 0; a < backWaterQuota * 18 && spawnedBackWater < backWaterQuota; a++)
+                {
+                    float rx = Mathf.Lerp(126.0f, 158.0f, (float)rng.NextDouble());
+                    float rz = Mathf.Lerp(-32.0f, 14.0f, (float)rng.NextDouble());
+                    if (!Physics.Raycast(new Ray(new Vector3(rx, 5.5f, rz), Vector3.down), out RaycastHit wHit, 5.0f, waterLayerMask, QueryTriggerInteraction.Ignore))
+                        continue;
+                    if (!caveShellCol.Raycast(new Ray(new Vector3(rx, wHit.point.y + 0.5f, rz), Vector3.down), out RaycastHit cHit, 6.0f))
+                        continue;
+                    if (cHit.normal.y < 0.60f) continue;
+                    if (cHit.point.y >= wHit.point.y - 0.30f || cHit.point.y < -0.25f) continue;
+                    if (!TryReserveCell(rx, rz)) continue;
+                    AddBall(cHit.point + Vector3.up * ballVisualRadius, true, (float)rng.NextDouble() * 6.28318f, rng);
+                    spawnedBackWater++;
+                    spawnedCaveWater++;
+                    spawnedWater++;
+                }
+
+                // Remaining cave underwater riverbed balls across entire front + back lagoon
+                for (int a = 0; a < caveWaterBallCount * 16 && spawnedCaveWater < caveWaterBallCount; a++)
+                {
+                    float rx = Mathf.Lerp(sb.min.x + 1.5f, sb.max.x - 1.5f, (float)rng.NextDouble());
+                    float rz = Mathf.Lerp(sb.min.z + 2.0f, sb.max.z - 1.5f, (float)rng.NextDouble());
+                    if (!Physics.Raycast(new Ray(new Vector3(rx, 5.5f, rz), Vector3.down), out RaycastHit wHit, 5.0f, waterLayerMask, QueryTriggerInteraction.Ignore))
+                        continue;
+                    if (!caveShellCol.Raycast(new Ray(new Vector3(rx, wHit.point.y + 0.5f, rz), Vector3.down), out RaycastHit cHit, 6.0f))
+                        continue;
+                    if (cHit.normal.y < 0.60f) continue;
+                    if (cHit.point.y >= wHit.point.y - 0.30f || cHit.point.y < -0.25f) continue;
+                    if (!TryReserveCell(rx, rz)) continue;
+                    AddBall(cHit.point + Vector3.up * ballVisualRadius, true, (float)rng.NextDouble() * 6.28318f, rng);
+                    spawnedCaveWater++;
+                    spawnedWater++;
+                }
+
+                // Guaranteed dry golf balls along the shifted curved back-right trail, promontory & crystal cove!
+                int backShoreQuota = Mathf.Min(30, caveLandBallCount / 2);
+                int spawnedBackShore = 0;
+                for (int a = 0; a < backShoreQuota * 24 && spawnedBackShore < backShoreQuota; a++)
+                {
+                    float rx = Mathf.Lerp(128.0f, 158.5f, (float)rng.NextDouble());
+                    float rz = Mathf.Lerp(-12.0f, 15.0f, (float)rng.NextDouble());
+                    if (!caveShellCol.Raycast(new Ray(new Vector3(rx, 5.4f, rz), Vector3.down), out RaycastHit cHit, 4.5f))
+                        continue;
+                    if (cHit.normal.y < 0.72f) continue;
+                    if (cHit.point.y < 3.45f || cHit.point.y > 4.9f) continue;
+                    if (!TryReserveCell(rx, rz)) continue;
+                    AddBall(cHit.point + Vector3.up * ballVisualRadius, false, 0f, rng);
+                    spawnedBackShore++;
+                    spawnedCaveLand++;
+                    spawnedLand++;
+                }
+
+                // Dry cave earthen walkway balls across full Cave_Shell bounds (front trails + curving right back path!)
+                for (int a = 0; a < caveLandBallCount * 20 && spawnedCaveLand < caveLandBallCount; a++)
+                {
+                    float rx = Mathf.Lerp(sb.min.x + 1.5f, sb.max.x - 1.0f, (float)rng.NextDouble());
+                    float rz = Mathf.Lerp(sb.min.z + 1.0f, sb.max.z - 1.0f, (float)rng.NextDouble());
+                    if (!caveShellCol.Raycast(new Ray(new Vector3(rx, 6.4f, rz), Vector3.down), out RaycastHit cHit, 5.5f))
+                        continue;
+                    if (cHit.normal.y < 0.78f) continue;
+                    if (cHit.point.y < 3.55f || cHit.point.y > 5.0f) continue;
+                    if (!TryReserveCell(rx, rz)) continue;
+                    AddBall(cHit.point + Vector3.up * ballVisualRadius, false, 0f, rng);
+                    spawnedCaveLand++;
+                    spawnedLand++;
                 }
             }
 
@@ -762,6 +854,8 @@ namespace GolfPrototype
                         balls[idx] = b;
                         if (oldCell != homeCell) MoveBallToCell(idx, oldCell, homeCell, b.Pos);
                         collectedIndices.RemoveAt(k);
+                        if (collectedCount > 0) collectedCount--;
+                        allBallsCompletedNotified = false;
                     }
                 }
             }
@@ -1007,7 +1101,19 @@ namespace GolfPrototype
             b.RespawnAt = respawnCollectedBalls ? (Time.time + respawnDelay) : float.PositiveInfinity;
             balls[index] = b;
             if (respawnCollectedBalls) collectedIndices.Add(index);
+            RegisterNormalBallCollected(1);
             return true;
+        }
+
+        private void RegisterNormalBallCollected(int count)
+        {
+            if (count <= 0) return;
+            collectedCount = Mathf.Min(balls.Count, collectedCount + count);
+            if (!allBallsCompletedNotified && balls.Count > 0 && collectedCount >= balls.Count)
+            {
+                allBallsCompletedNotified = true;
+                OnAllBallsCollected?.Invoke();
+            }
         }
 
         public int CollectBallsNear(Vector3 center, float radius, bool allowWater, int maxToCollect)
@@ -1050,6 +1156,7 @@ namespace GolfPrototype
                 }
             }
 
+            if (taken > 0) RegisterNormalBallCollected(taken);
             return taken;
         }
 

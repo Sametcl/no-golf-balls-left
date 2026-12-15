@@ -24,9 +24,10 @@ namespace GolfPrototype
         [Header("Underwater Visibility Fog")]
         public Color shallowUnderwaterFog = new Color(0.05f, 0.34f, 0.44f, 1f);
         public Color deepUnderwaterFog    = new Color(0.02f, 0.18f, 0.28f, 1f);
-        public Color caveUnderwaterFog    = new Color(0.01f, 0.04f, 0.07f, 1f);
-        public float minUnderwaterFogDensity = 0.050f;
-        public float maxUnderwaterFogDensity = 0.095f;
+        public Color caveUnderwaterFog    = new Color(0.078f, 0.24f, 0.32f, 1f);
+        public float minUnderwaterFogDensity  = 0.050f;
+        public float maxUnderwaterFogDensity  = 0.095f;
+        public float caveUnderwaterFogDensity = 0.034f;
 
         [Header("Underwater Lighting Filter")]
         public Color underwaterSunColor     = new Color(0.56f, 0.88f, 0.96f, 1f);
@@ -34,6 +35,9 @@ namespace GolfPrototype
         public Color underwaterAmbientSky   = new Color(0.14f, 0.46f, 0.56f, 1f);
         public Color underwaterAmbientEq    = new Color(0.08f, 0.32f, 0.42f, 1f);
         public Color underwaterAmbientGnd   = new Color(0.03f, 0.14f, 0.20f, 1f);
+        public Color caveAmbientSky         = new Color(0.145f, 0.32f, 0.40f, 1f);
+        public Color caveAmbientEq          = new Color(0.105f, 0.24f, 0.31f, 1f);
+        public Color caveAmbientGnd         = new Color(0.075f, 0.17f, 0.23f, 1f);
 
         public bool IsCameraUnderwater { get; private set; }
         public float CameraSubmergeDepth { get; private set; }
@@ -292,7 +296,6 @@ namespace GolfPrototype
             {
                 var waterObj = GameObject.Find("River_Water_Surface");
                 if (waterObj != null) waterSurfaceCollider = waterObj.GetComponent<Collider>();
-                if (waterSurfaceCollider == null) return;
             }
 
             Vector3 camPos = transform.position;
@@ -300,7 +303,9 @@ namespace GolfPrototype
             bool overWater = false;
 
             Ray ray = new Ray(new Vector3(camPos.x, camPos.y + 25f, camPos.z), Vector3.down);
-            if (waterSurfaceCollider.Raycast(ray, out RaycastHit hit, 48f))
+            bool hitWater = (waterSurfaceCollider != null && waterSurfaceCollider.Raycast(ray, out RaycastHit hit, 48f))
+                         || Physics.Raycast(ray, out hit, 48f, 1 << 4, QueryTriggerInteraction.Ignore);
+            if (hitWater)
             {
                 overWater = true;
                 depth = hit.point.y - camPos.y;
@@ -327,34 +332,37 @@ namespace GolfPrototype
 
                 float depthT = Mathf.Clamp01(Mathf.Max(0f, depth) / 4.2f);
                 float caveBlend = 0f;
-                if (camPos.z > -44f && camPos.z < -12f && camPos.x > 64f)
+                if (camPos.z > -50f && camPos.z < 30f && camPos.x > 64f)
                 {
-                    caveBlend = Mathf.Clamp01((camPos.x - 66f) / 14f);
+                    // Smooth natural tunnel-length transition from sunny outdoor river -> moody cave water!
+                    float rawCave = Mathf.Clamp01((camPos.x - 65.5f) / 28.0f);
+                    caveBlend = rawCave * rawCave * (3f - 2f * rawCave);
                 }
 
-                // 1) Crisp, deep physical aquatic visibility fog (clear near riverbed, deep marine teal at distance)
+                // 1) Crisp, deep physical aquatic visibility fog (outdoor water untouched; inside cave crystal-clear turquoise!)
                 Color waterFog = Color.Lerp(shallowUnderwaterFog, deepUnderwaterFog, depthT);
                 waterFog = Color.Lerp(waterFog, caveUnderwaterFog, caveBlend);
 
                 RenderSettings.fog = true;
                 RenderSettings.fogMode = FogMode.ExponentialSquared;
                 RenderSettings.fogColor = Color.Lerp(origFogColor, waterFog, Mathf.Clamp01(blend * 1.15f));
-                float targetDensity = Mathf.Lerp(minUnderwaterFogDensity, maxUnderwaterFogDensity, Mathf.Max(depthT, caveBlend * 0.90f));
+                float outdoorDensity = Mathf.Lerp(minUnderwaterFogDensity, maxUnderwaterFogDensity, depthT);
+                float targetDensity  = Mathf.Lerp(outdoorDensity, caveUnderwaterFogDensity, caveBlend);
                 RenderSettings.fogDensity = Mathf.Lerp(0.008f, targetDensity, blend);
 
-                // 2) Optical sunlight & ambient water filtering so riverbed, boulders & character feel genuinely submerged
+                // 2) Optical sunlight & ambient water filtering (keeps cave underwater clearly lit by crystal aqua bounce!)
                 if (mainSun != null)
                 {
-                    float sunAtten = Mathf.Lerp(1f, underwaterSunScale * (1f - depthT * 0.25f) * (1f - caveBlend * 0.85f), blend);
+                    float sunAtten = Mathf.Lerp(1f, underwaterSunScale * (1f - depthT * 0.25f) * (1f - caveBlend * 0.45f), blend);
                     mainSun.color          = Color.Lerp(origSunColor, underwaterSunColor, blend * 0.88f);
                     mainSun.intensity      = origSunIntensity * sunAtten;
                     mainSun.shadowStrength = Mathf.Lerp(origSunShadowStrength, 0.42f, blend);
                 }
-                RenderSettings.ambientSkyColor     = Color.Lerp(origAmbientSky, Color.Lerp(underwaterAmbientSky, caveUnderwaterFog, caveBlend), blend);
-                RenderSettings.ambientEquatorColor = Color.Lerp(origAmbientEq,  Color.Lerp(underwaterAmbientEq,  caveUnderwaterFog, caveBlend), blend);
-                RenderSettings.ambientGroundColor  = Color.Lerp(origAmbientGnd, Color.Lerp(underwaterAmbientGnd, caveUnderwaterFog, caveBlend), blend);
+                RenderSettings.ambientSkyColor     = Color.Lerp(origAmbientSky, Color.Lerp(underwaterAmbientSky, caveAmbientSky, caveBlend), blend);
+                RenderSettings.ambientEquatorColor = Color.Lerp(origAmbientEq,  Color.Lerp(underwaterAmbientEq,  caveAmbientEq,  caveBlend), blend);
+                RenderSettings.ambientGroundColor  = Color.Lerp(origAmbientGnd, Color.Lerp(underwaterAmbientGnd, caveAmbientGnd, caveBlend), blend);
 
-                // 3) Smooth URP HDR Volume post-processing (replaces flat 2D OnGUI tint completely!)
+                // 3) Smooth URP HDR Volume post-processing (bright crystal clarity inside cave underwater, outdoor unchanged!)
                 if (underwaterVolume != null)
                 {
                     underwaterVolume.weight = blend;
@@ -362,20 +370,25 @@ namespace GolfPrototype
                     {
                         Color shallowFilter = new Color(0.64f, 0.94f, 0.99f, 1f);
                         Color deepFilter    = new Color(0.42f, 0.78f, 0.90f, 1f);
-                        colorAdj.colorFilter.value  = Color.Lerp(shallowFilter, deepFilter, depthT);
-                        colorAdj.postExposure.value = Mathf.Lerp(-0.08f, -0.35f, Mathf.Max(depthT, caveBlend));
+                        Color caveFilter    = new Color(0.72f, 0.92f, 0.98f, 1f);
+                        Color outFilter     = Color.Lerp(shallowFilter, deepFilter, depthT);
+                        colorAdj.colorFilter.value  = Color.Lerp(outFilter, caveFilter, caveBlend);
+                        float outExposure = Mathf.Lerp(-0.08f, -0.32f, depthT);
+                        // Balanced with above-water cave (-0.14 EV) -> clear riverbed visibility with ZERO bright flash!
+                        colorAdj.postExposure.value = Mathf.Lerp(outExposure, -0.02f, caveBlend);
                     }
                     if (vignette != null)
                     {
-                        vignette.intensity.value = Mathf.Lerp(0.22f, 0.38f, depthT);
+                        float outVig = Mathf.Lerp(0.22f, 0.38f, depthT);
+                        vignette.intensity.value = Mathf.Lerp(outVig, 0.19f, caveBlend);
                     }
                 }
 
-                // 4) Enable 3D volumetric drifting underwater micro-particles ONLY while clearly submerged
+                // 4) Enable 3D volumetric drifting underwater micro-particles (both outdoors & inside cave!)
                 if (underwaterParticles != null)
                 {
                     var em = underwaterParticles.emission;
-                    em.enabled = (blend > 0.25f && caveBlend < 0.75f);
+                    em.enabled = (blend > 0.25f);
                 }
             }
             else if (IsCameraUnderwater)

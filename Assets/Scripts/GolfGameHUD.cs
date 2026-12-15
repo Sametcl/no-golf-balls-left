@@ -31,6 +31,7 @@ namespace GolfPrototype
         private Sprite spPillDark;
         private Sprite spKeycap;
         private Sprite spKeycapWhite;
+        private Sprite spCtrlKeyPill;
         private Sprite spSlotNormal;
         private Sprite spSlotSelected;
         private Sprite spSlotLocked;
@@ -119,6 +120,26 @@ namespace GolfPrototype
         }
         private readonly HotbarSlotUI[] slotUis = new HotbarSlotUI[PlayerWallet.MaxSlots];
         private float slot3ShakeTimer;
+
+        // Middle-right Floating Context-Sensitive Controls Guide (Walk / Swim / Cart, NO background box, toggled with [H]!)
+        private enum ControlGuideMode { None = -1, Walk = 0, Swim = 1, Cart = 2 }
+        private const int MaxControlGuideRows = 8;
+
+        private struct ControlRowUI
+        {
+            public GameObject Root;
+            public Text KeyText;
+            public Text DescText;
+        }
+
+        private GameObject controlsGuidePanel;
+        private RectTransform controlsGuideRt;
+        private RectTransform controlsToggleRowRt;
+        private Text controlsToggleLabelText;
+        private readonly ControlRowUI[] controlRows = new ControlRowUI[MaxControlGuideRows];
+        private bool controlsGuideExpanded = true;
+        private ControlGuideMode lastControlGuideMode = ControlGuideMode.None;
+        private int lastControlRowCount = 0;
 
         // Quests Modal ([Tab] Görevler)
         private GameObject questsModal;
@@ -223,6 +244,7 @@ namespace GolfPrototype
             spPillDark      = CreateRoundedRectSprite(80, 34, 2.5f, new Color(0.10f, 0.13f, 0.18f, 0.88f), rimSilver);
             spKeycap        = CreateRoundedRectSprite(56, 10, 2.5f, new Color(0.14f, 0.17f, 0.22f, 0.94f), new Color(0.72f, 0.78f, 0.85f, 0.65f));
             spKeycapWhite   = CreateRoundedRectSprite(56, 10, 1.5f, new Color(0.96f, 0.97f, 0.99f, 1.00f), new Color(0.10f, 0.12f, 0.16f, 0.75f));
+            spCtrlKeyPill   = CreateRoundedRectSprite(48, 9,  2.0f, new Color(0.10f, 0.13f, 0.17f, 0.74f), new Color(0.84f, 0.88f, 0.93f, 0.76f));
 
             spSlotNormal    = CreateRoundedRectSprite(96, 18, 5, new Color(0.15f, 0.18f, 0.23f, 0.88f), new Color(0.68f, 0.73f, 0.80f, 0.72f));
             spSlotSelected  = CreateRoundedRectSprite(96, 18, 7, new Color(0.20f, 0.22f, 0.26f, 0.94f), rimGold);
@@ -267,6 +289,12 @@ namespace GolfPrototype
                 SetQuestsOpen(!IsQuestsOpen);
             }
 
+            // [H] shortcut -> Show / Hide Middle-Right Floating Controls Guide!
+            if (kb != null && !shopOpen && !IsQuestsOpen && kb.hKey.wasPressedThisFrame)
+            {
+                ToggleControlsGuide();
+            }
+
             // [ESC] closes Quests panel cleanly
             if (kb != null && IsQuestsOpen && kb.escapeKey.wasPressedThisFrame)
             {
@@ -309,6 +337,7 @@ namespace GolfPrototype
             }
 
             UpdatePickupFeed(Time.deltaTime, !shopOpen && !IsQuestsOpen && !driving);
+            UpdateControlsGuide(shopOpen, IsQuestsOpen, driving);
 
             // Reactive Bottom-Left Stamina & Fatigue Ring (hidden while driving Golf Cart, restored on exit!)
             bool isDriving = fpsController != null && fpsController.IsDriving;
@@ -475,6 +504,7 @@ namespace GolfPrototype
             BuildBottomLeftCartWidget(root);
             BuildBottomCenterHotbar(root);
             BuildBottomRightCapacityCard(root);
+            BuildMiddleRightControlsGuide(root);
             BuildQuestsModal(root);
         }
 
@@ -1137,6 +1167,195 @@ namespace GolfPrototype
                 34, true, TextAnchor.LowerLeft, Color.white);
             capacityValueText.supportRichText = true;
             SetRect(capacityValueText.rectTransform, new Vector2(0, 0), new Vector2(1, 0), new Vector2(0, 0), new Vector2(96, 10), new Vector2(-108, 44));
+        }
+
+        // ---------------------------------------------------------------------
+        // 6B. MIDDLE-RIGHT: FLOATING CONTEXT-SENSITIVE CONTROLS GUIDE (NO BOX, [H] TOGGLE!)
+        // ---------------------------------------------------------------------
+        private void BuildMiddleRightControlsGuide(Transform root)
+        {
+            // Transparent floating container anchored right-middle (ZERO outer background box!)
+            controlsGuidePanel = new GameObject("ControlsGuideFloating");
+            controlsGuidePanel.transform.SetParent(root, false);
+            controlsGuideRt = controlsGuidePanel.AddComponent<RectTransform>();
+            controlsGuideRt.anchorMin = controlsGuideRt.anchorMax = new Vector2(1f, 0.5f);
+            controlsGuideRt.pivot = new Vector2(1f, 0.5f);
+            controlsGuideRt.anchoredPosition = new Vector2(-24f, 14f);
+            controlsGuideRt.sizeDelta = new Vector2(280f, 340f);
+
+            const float rowStep = 46f;
+            Color goldKeyCol = new Color(0.97f, 0.84f, 0.27f, 1f);
+
+            for (int i = 0; i < MaxControlGuideRows; i++)
+            {
+                var rowObj = new GameObject("CtrlRow_" + i);
+                rowObj.transform.SetParent(controlsGuidePanel.transform, false);
+                var rRt = rowObj.AddComponent<RectTransform>();
+                rRt.anchorMin = rRt.anchorMax = new Vector2(1f, 1f);
+                rRt.pivot = new Vector2(1f, 1f);
+                rRt.anchoredPosition = new Vector2(0f, -i * rowStep);
+                rRt.sizeDelta = new Vector2(280f, 38f);
+
+                // Right-aligned dark translucent keycap pill with crisp light border & golden key text
+                var keyBox = CreateSlicedPanel(rowObj.transform, "KeyBox", spCtrlKeyPill,
+                    new Vector2(1f, 0.5f), new Vector2(1f, 0.5f), new Vector2(1f, 0.5f),
+                    Vector2.zero, new Vector2(92f, 38f));
+                keyBox.GetComponent<Image>().raycastTarget = false;
+
+                var kTxt = CreateStyledText(keyBox.transform, "Key", "W / S", 18, true, TextAnchor.MiddleCenter, goldKeyCol, false);
+                Stretch(kTxt.rectTransform, new Vector2(4f, 0f), new Vector2(-4f, 0f));
+
+                // Left-side crisp shadowed white action label (right-aligned hugging the keycap!)
+                var dTxt = CreateStyledText(rowObj.transform, "Desc", "Gaz / Geri", 19, true, TextAnchor.MiddleRight, Color.white, true);
+                SetRect(dTxt.rectTransform, new Vector2(1f, 0.5f), new Vector2(1f, 0.5f), new Vector2(1f, 0.5f),
+                    new Vector2(-106f, 0f), new Vector2(190f, 38f));
+                var ol = dTxt.gameObject.AddComponent<Outline>();
+                ol.effectColor = new Color(0.04f, 0.06f, 0.04f, 0.72f);
+                ol.effectDistance = new Vector2(1.3f, -1.3f);
+
+                controlRows[i] = new ControlRowUI
+                {
+                    Root = rowObj,
+                    KeyText = kTxt,
+                    DescText = dTxt
+                };
+            }
+
+            // Bottom subtle "Gizle [ H ]" / "Tuşlar [ H ]" row flush with the right edge!
+            var toggleRow = new GameObject("CtrlToggleRow");
+            toggleRow.transform.SetParent(controlsGuidePanel.transform, false);
+            controlsToggleRowRt = toggleRow.AddComponent<RectTransform>();
+            controlsToggleRowRt.anchorMin = controlsToggleRowRt.anchorMax = new Vector2(1f, 1f);
+            controlsToggleRowRt.pivot = new Vector2(1f, 1f);
+            controlsToggleRowRt.anchoredPosition = new Vector2(0f, -6 * rowStep - 2f);
+            controlsToggleRowRt.sizeDelta = new Vector2(160f, 34f);
+
+            var hBox = CreateSlicedPanel(toggleRow.transform, "KeyH", spCtrlKeyPill,
+                new Vector2(1f, 0.5f), new Vector2(1f, 0.5f), new Vector2(1f, 0.5f),
+                Vector2.zero, new Vector2(36f, 34f));
+            var hBtn = hBox.AddComponent<Button>();
+            hBtn.targetGraphic = hBox.GetComponent<Image>();
+            hBtn.onClick.AddListener(ToggleControlsGuide);
+
+            var hTxt = CreateStyledText(hBox.transform, "K", "H", 16, true, TextAnchor.MiddleCenter, goldKeyCol, false);
+            Stretch(hTxt.rectTransform, Vector2.zero, Vector2.zero);
+
+            controlsToggleLabelText = CreateStyledText(toggleRow.transform, "ToggleLbl", "Gizle", 16, true, TextAnchor.MiddleRight, new Color(0.92f, 0.95f, 0.98f, 0.88f), true);
+            SetRect(controlsToggleLabelText.rectTransform, new Vector2(1f, 0.5f), new Vector2(1f, 0.5f), new Vector2(1f, 0.5f),
+                new Vector2(-46f, 0f), new Vector2(110f, 34f));
+            var tOl = controlsToggleLabelText.gameObject.AddComponent<Outline>();
+            tOl.effectColor = new Color(0.04f, 0.06f, 0.04f, 0.65f);
+            tOl.effectDistance = new Vector2(1.1f, -1.1f);
+
+            ApplyControlsGuideMode(ControlGuideMode.Walk);
+        }
+
+        private void ToggleControlsGuide()
+        {
+            controlsGuideExpanded = !controlsGuideExpanded;
+            RefreshControlsGuideLayout();
+        }
+
+        private void UpdateControlsGuide(bool shopOpen, bool questsOpen, bool isDriving)
+        {
+            bool show = !shopOpen && !questsOpen && controlsGuideExpanded;
+            if (controlsGuidePanel != null && controlsGuidePanel.activeSelf != show)
+            {
+                controlsGuidePanel.SetActive(show);
+            }
+            if (!show) return;
+
+            bool isSwimming = !isDriving && fpsController != null && fpsController.IsInWater;
+            ControlGuideMode desired = isDriving
+                ? ControlGuideMode.Cart
+                : (isSwimming ? ControlGuideMode.Swim : ControlGuideMode.Walk);
+
+            if (desired != lastControlGuideMode)
+            {
+                ApplyControlsGuideMode(desired);
+            }
+        }
+
+        private void ApplyControlsGuideMode(ControlGuideMode mode)
+        {
+            lastControlGuideMode = mode;
+
+            (string key, string desc)[] entries;
+            if (mode == ControlGuideMode.Cart)
+            {
+                entries = new (string, string)[]
+                {
+                    ("W / S",  "Gaz / Geri"),
+                    ("A / D",  "Direksiyon"),
+                    ("Shift",  "Sport Modu"),
+                    ("Space",  "El Freni"),
+                    ("V",      "Kamera"),
+                    ("F",      "Araçtan İn"),
+                };
+            }
+            else if (mode == ControlGuideMode.Swim)
+            {
+                entries = new (string, string)[]
+                {
+                    ("WASD",     "Yüz"),
+                    ("Shift",    "Hızlı Yüz"),
+                    ("Space",    "Yukarı Çık"),
+                    ("Ctrl / C", "Suya Dal"),
+                    ("E",        "Topla"),
+                    ("V",        "Kamera"),
+                };
+            }
+            else
+            {
+                entries = new (string, string)[]
+                {
+                    ("WASD",    "Hareket"),
+                    ("Shift",   "Koş"),
+                    ("Space",   "Zıpla"),
+                    ("E",       "Top Topla"),
+                    ("F",       "Etkileşim"),
+                    ("Sol Tık", "Vuruş"),
+                    ("1-3 / X", "Alet / Boş El"),
+                    ("V",       "Kamera"),
+                };
+            }
+
+            lastControlRowCount = entries.Length;
+            for (int i = 0; i < MaxControlGuideRows; i++)
+            {
+                if (i < entries.Length)
+                {
+                    if (controlRows[i].KeyText != null) controlRows[i].KeyText.text = entries[i].key;
+                    if (controlRows[i].DescText != null) controlRows[i].DescText.text = entries[i].desc;
+                }
+            }
+
+            RefreshControlsGuideLayout();
+        }
+
+        private void RefreshControlsGuideLayout()
+        {
+            const float rowStep = 46f;
+            for (int i = 0; i < MaxControlGuideRows; i++)
+            {
+                bool active = i < lastControlRowCount;
+                if (controlRows[i].Root != null) controlRows[i].Root.SetActive(active);
+            }
+
+            if (controlsToggleLabelText != null)
+            {
+                controlsToggleLabelText.text = "Gizle";
+            }
+
+            if (controlsToggleRowRt != null)
+            {
+                controlsToggleRowRt.anchoredPosition = new Vector2(0f, -(lastControlRowCount * rowStep + 2f));
+            }
+
+            if (controlsGuideRt != null)
+            {
+                controlsGuideRt.sizeDelta = new Vector2(280f, lastControlRowCount * rowStep + 36f);
+            }
         }
 
         // ---------------------------------------------------------------------

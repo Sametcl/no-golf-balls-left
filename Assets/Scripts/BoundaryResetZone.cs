@@ -84,7 +84,7 @@ namespace GolfPrototype
             }
 
             // Directly keep player & golf carts smoothly inside the fence line (ZERO crossing behind fence, ZERO store teleports!)
-            if (cachedPlayer != null && !cachedPlayer.IsDriving)
+            if (cachedPlayer != null && !cachedPlayer.IsDriving && !DevNoclipController.IsNoclipActive)
             {
                 if (cachedPlayer.transform.position.y < minSafeY)
                 {
@@ -124,11 +124,34 @@ namespace GolfPrototype
             return MasterInstance.EnforceInsideFence(targetTransform, cc, MasterInstance.innerSlideMargin + extraMargin);
         }
 
+        /// <summary>
+        /// Returns true when the player is swimming inside the underground cave throat tunnel
+        /// (X: 68..128, Z: -32.5..-17.0, Y <= 6.1m) or exploring the shifted outside-fence cathedral hall
+        /// (X: 120..165, Z: -43.5..+19.0, Y <= 17.5m). Inside the cave, the watertight Cave_Shell collider
+        /// keeps the player safely enclosed while surface players above the tunnel (Y > 6.1m) stay fenced in!
+        /// </summary>
+        public static bool IsInsideCavePassageOrHall(Vector3 pos)
+        {
+            bool inThroatTunnel = pos.x >= 68.0f && pos.x <= 128.0f &&
+                                  pos.z >= -32.5f && pos.z <= -17.0f &&
+                                  pos.y <= 6.1f;
+            bool inShiftedCathedral = pos.x >= 120.0f && pos.x <= 165.0f &&
+                                      pos.z >= -43.5f && pos.z <= 19.0f &&
+                                      pos.y <= 17.5f;
+            return inThroatTunnel || inShiftedCathedral;
+        }
+
         public bool EnforceInsideFence(Transform t, CharacterController cc, float margin)
         {
             if (boundaryPolygonXZ == null || boundaryPolygonXZ.Length < 3 || t == null) return false;
 
             Vector3 pos = t.position;
+            // Allow the player (NOT golf carts!) to swim freely through the underwater cave throat tunnel
+            // into the shifted outside-fence cathedral cave hall!
+            if (t.GetComponent<GolfCartController>() == null && IsInsideCavePassageOrHall(pos))
+            {
+                return false;
+            }
             Vector2 pt = new Vector2(pos.x, pos.z);
             bool inside = IsPointInPolygon(pt, boundaryPolygonXZ);
             FindClosestEdgePoint(pt, boundaryPolygonXZ, out Vector2 closestPt, out float dist);
@@ -174,6 +197,7 @@ namespace GolfPrototype
             var fps = other.GetComponentInParent<FPSController>();
             if (fps != null)
             {
+                if (DevNoclipController.IsNoclipActive) return;
                 if (fps.IsDriving && GolfCartController.ActiveCart != null)
                 {
                     ResetObjectToSafeZone(GolfCartController.ActiveCart.gameObject, $"FallTrigger ({name}) -> ActiveCart");

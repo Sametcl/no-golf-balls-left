@@ -252,23 +252,22 @@ namespace GolfPrototype
             bool inWaterAtAll = false;
             float submergeFrac = 0f;
 
-            if (waterSurfaceCollider != null)
+            Ray ray = new Ray(new Vector3(pos.x, pos.y + 18f, pos.z), Vector3.down);
+            bool hitWater = (waterSurfaceCollider != null && waterSurfaceCollider.Raycast(ray, out RaycastHit hit, 36f))
+                         || Physics.Raycast(ray, out hit, 36f, 1 << 4, QueryTriggerInteraction.Ignore);
+            if (hitWater)
             {
-                Ray ray = new Ray(new Vector3(pos.x, pos.y + 18f, pos.z), Vector3.down);
-                if (waterSurfaceCollider.Raycast(ray, out RaycastHit hit, 36f))
+                currentWaterY = hit.point.y;
+                float depthAtFeet = currentWaterY - pos.y;
+                // Intersecting surface when feet are below water AND head is not deep underwater (>0.45m below surface)
+                if (depthAtFeet > 0.08f)
                 {
-                    currentWaterY = hit.point.y;
-                    float depthAtFeet = currentWaterY - pos.y;
-                    // Intersecting surface when feet are below water AND head is not deep underwater (>0.45m below surface)
-                    if (depthAtFeet > 0.08f)
+                    inWaterAtAll = true;
+                    float headAbove = (pos.y + bodyHeight) - currentWaterY;
+                    if (headAbove > -0.45f)
                     {
-                        inWaterAtAll = true;
-                        float headAbove = (pos.y + bodyHeight) - currentWaterY;
-                        if (headAbove > -0.45f)
-                        {
-                            touchingSurface = true;
-                            submergeFrac = Mathf.Clamp01(depthAtFeet / 0.55f);
-                        }
+                        touchingSurface = true;
+                        submergeFrac = Mathf.Clamp01(depthAtFeet / 0.55f);
                     }
                 }
             }

@@ -112,7 +112,6 @@ namespace GolfPrototype
         private bool swimSprintActive = false;
         private bool isDivingUnderwater = false;
         private bool swimBonesCached = false;
-        private GUIStyle swimHudStyle;
         private Transform bHips, bSpine, bChest, bNeck, bHead;
         private Transform bUpperLegL, bLowerLegL, bFootL, bUpperLegR, bLowerLegR, bFootR;
         private Transform bUpperArmL, bLowerArmL, bUpperArmR, bLowerArmR;
@@ -699,28 +698,28 @@ namespace GolfPrototype
             HorizontalSpeed = hasMoveInput ? (sprint ? sprintSpeed : effectiveWalkSpeed) : 0f;
 
             // Check water surface directly above/below player (38m ray range supports full deep underwater diving!)
+            // Uses outdoor River_Water_Surface first (unchanged), falling back to any other Layer 4 ("Water") MeshCollider (e.g. Cave_Water_Surface).
             isInWater = false;
             float waterSurfaceY = 0f;
-            if (waterSurfaceCollider != null)
+            Ray waterRay = new Ray(new Vector3(transform.position.x, transform.position.y + 25f, transform.position.z), Vector3.down);
+            bool hitWater = (waterSurfaceCollider != null && waterSurfaceCollider.Raycast(waterRay, out RaycastHit wHit, 38f))
+                         || Physics.Raycast(waterRay, out wHit, 38f, 1 << 4, QueryTriggerInteraction.Ignore);
+            if (hitWater)
             {
-                Ray waterRay = new Ray(new Vector3(transform.position.x, transform.position.y + 25f, transform.position.z), Vector3.down);
-                if (waterSurfaceCollider.Raycast(waterRay, out RaycastHit wHit, 38f))
+                waterSurfaceY = wHit.point.y;
+                // While intentionally leaping out onto a bank, let upward motion clear the waterline cleanly
+                if (isExitingWaterJump && verticalVelocity > 0.5f)
                 {
-                    waterSurfaceY = wHit.point.y;
-                    // While intentionally leaping out onto a bank, let upward motion clear the waterline cleanly
-                    if (isExitingWaterJump && verticalVelocity > 0.5f)
+                    isInWater = false;
+                }
+                else
+                {
+                    // Hysteresis prevents gentle wave/buoyancy bob from flickering out of swim mode
+                    float enterThreshold = wasInWater ? 0.30f : 0.48f;
+                    if (transform.position.y < waterSurfaceY - enterThreshold)
                     {
-                        isInWater = false;
-                    }
-                    else
-                    {
-                        // Hysteresis prevents gentle wave/buoyancy bob from flickering out of swim mode
-                        float enterThreshold = wasInWater ? 0.30f : 0.48f;
-                        if (transform.position.y < waterSurfaceY - enterThreshold)
-                        {
-                            isInWater = true;
-                            isExitingWaterJump = false;
-                        }
+                        isInWater = true;
+                        isExitingWaterJump = false;
                     }
                 }
             }
@@ -1656,28 +1655,6 @@ namespace GolfPrototype
                     }
                 }
             }
-        }
-
-        private void OnGUI()
-        {
-            if (!isInWater || isDriving || uiOpen) return;
-
-            if (swimHudStyle == null)
-            {
-                swimHudStyle = new GUIStyle(GUI.skin.box)
-                {
-                    fontSize = 14,
-                    fontStyle = FontStyle.Bold,
-                    alignment = TextAnchor.MiddleCenter,
-                    normal = { textColor = new Color(0.86f, 0.98f, 1f) }
-                };
-            }
-
-            string label = isDivingUnderwater
-                ? "SU ALTI DALIŞ  |  WASD: Yüz  |  Ctrl / C: Derine Dal  |  Space: Yukarı Yüz  |  Shift: Hızlı"
-                : "YÜZME  |  WASD: Yüz  |  Ctrl / C: Suya Dal  |  Space: Sudan Çık  |  Shift: Hızlı";
-            float w = 640f;
-            GUI.Box(new Rect((Screen.width - w) * 0.5f, Screen.height - 54f, w, 34f), label, swimHudStyle);
         }
     }
 }

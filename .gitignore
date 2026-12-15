@@ -94,3 +94,7 @@ Thumbs.db
 *.pem.meta
 *.key.meta
 *.mobileprovision.meta
+
+# Unused 3.9 GB Asset Store pack (exceeds GitHub 2 GB pack push limit; kept locally on disk)
+Assets/Grass And Moss Decals Pack/
+Assets/Grass And Moss Decals Pack.meta

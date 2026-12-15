@@ -22,7 +22,7 @@ public static class GolfPrototypeBuilder
     private const string UserStoreTexFolder = "Assets/Models/UserExports/textures";
     private const string PlayerAnimatorPath = "Assets/Animations/GolfPlayerAnimator.controller";
     private const string SceneOutputPath = "Assets/Scenes/GolfPrototype.unity";
-    private const string AutoBuildVersionKey = "GolfPrototype_TenThousandInstancedBalls_V103";
+    private const string AutoBuildVersionKey = "GolfPrototype_SmoothArchedThroneGrotto_V137";
     private const string ToolsFolder = "Assets/Models/Tools";
     private const string GolfBallFbxPath = "Assets/Models/GolfBall/GolfBallLowPoly.fbx";
     private const string GolfBallNormalPath = "Assets/Models/GolfBall/Textures/NormalGolf.png";
@@ -61,6 +61,11 @@ public static class GolfPrototypeBuilder
     [MenuItem("Golf Prototype/Build & Open Custom Map Scene")]
     public static void BuildAndOpenScene()
     {
+        if (EditorApplication.isPlayingOrWillChangePlaymode)
+        {
+            Debug.LogWarning("[GolfPrototypeBuilder] Play Mode aktifken sahne yeniden oluşturulamaz. Önce Play Mode'dan çıkın.");
+            return;
+        }
         AssetDatabase.Refresh();
 
         var fbxPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(FbxAssetPath);
@@ -497,6 +502,13 @@ public static class GolfPrototypeBuilder
         var underwaterFx = camObj.AddComponent<UnderwaterCameraFX>();
         underwaterFx.waterSurfaceCollider = waterSurfaceCollider;
 
+        // Localized moody cavern mist & ambient-dimming controller (strictly bounded to cave interior; yields cleanly underwater!)
+        camObj.AddComponent<CaveAtmosphereFogZone>();
+
+        // Build stylized low-poly CLOSED-CEILING Cave Atmosphere under Cave_Root (zero ceiling hole, zero god ray!)
+        // Leaves outdoor River_Water_Surface 100% UNTOUCHED and unifies cave water onto the exact same ShoreLine system!
+        CaveAtmosphereBuilder.BuildCaveAtmosphere(mapInstance);
+
         // Ensure Player (Default layer 0) does NOT physically collide with Water layer (4),
         // while FPSController raycasts against waterSurfaceCollider for smooth buoyancy!
         Physics.IgnoreLayerCollision(0, 4, true);
@@ -547,6 +559,8 @@ public static class GolfPrototypeBuilder
         var ballMgr = ballMgrObj.AddComponent<GolfBallFieldManager>();
         ballMgr.landBallCount      = 9100;
         ballMgr.waterBallCount     = 900;
+        ballMgr.caveWaterBallCount = 130;
+        ballMgr.caveLandBallCount  = 75;
         ballMgr.ballVisualRadius   = 0.078f;
         ballMgr.lod0Distance       = 24f;
         ballMgr.maxRenderDistance  = 165f;
@@ -1718,7 +1732,13 @@ public static class GolfPrototypeBuilder
                 Vector3 toCenter = new Vector3(centroid.x - mid.x, 0f, centroid.z - mid.z).normalized;
                 // Place firmly on the inner side of the fence (0.55m inward, inner face at ~1.35m from fence center)
                 // so player & cart stop smoothly RIGHT at the fence and can NEVER climb onto or behind it!
-                Vector3 wallPos = new Vector3(mid.x, mid.y + (wallHeight * 0.5f - 10.0f), mid.z) + toCenter * 0.55f;
+                // EXCEPTION: Above the underwater cave throat tunnel (X > 102, Z in [-32.5..-17.0]), lift the wall's
+                // bottom edge cleanly to Y = 5.95m (surface grass level) so players can swim freely beneath the fence
+                // through the cave tunnel while surface walkers/carts are still 100% blocked at the fence!
+                bool overCaveTunnel = (mid.x > 102.0f && mid.z > -32.5f && mid.z < -17.0f);
+                float segWallHeight = overCaveTunnel ? 50.0f : wallHeight;
+                float segCenterY    = overCaveTunnel ? (5.95f + segWallHeight * 0.5f) : (mid.y + (wallHeight * 0.5f - 10.0f));
+                Vector3 wallPos = new Vector3(mid.x, segCenterY, mid.z) + toCenter * 0.55f;
 
                 var segObj = new GameObject($"BoundaryWall_{wallIdx:000}");
                 segObj.layer = boundaryLayer;
@@ -1728,7 +1748,7 @@ public static class GolfPrototypeBuilder
                 segObj.transform.rotation = Quaternion.LookRotation(flatDelta.normalized, Vector3.up);
 
                 var box = segObj.AddComponent<BoxCollider>();
-                box.size = new Vector3(wallThickness, wallHeight, segLen + endOverlap);
+                box.size = new Vector3(wallThickness, segWallHeight, segLen + endOverlap);
                 box.sharedMaterial = zeroFrictionMat;
                 wallIdx++;
             }
