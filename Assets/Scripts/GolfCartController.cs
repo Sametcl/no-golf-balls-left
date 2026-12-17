@@ -290,7 +290,8 @@ namespace GolfPrototype
             Vector3 leftLoc;
             if (gripLeft != null && gripRight != null && (gripLeft.localPosition - gripRight.localPosition).sqrMagnitude > 0.001f)
             {
-                leftLoc = (gripLeft.localPosition - gripRight.localPosition).normalized;
+                // Direksiyon modeli ters ölçekli (-1) gelebiliyor: yönü ölçekten arındır
+                leftLoc = steeringPivot.InverseTransformDirection(gripLeft.position - gripRight.position).normalized;
             }
             else
             {
@@ -1026,20 +1027,20 @@ namespace GolfPrototype
             if (boneSpine != null)
             {
                 boneSpine.rotation = Quaternion.AngleAxis(wheelSpinDeg * 0.18f, upAxis)
-                                   * Quaternion.AngleAxis(11f + extraLean * 0.5f, rightAxis)
+                                   * Quaternion.AngleAxis(15f + extraLean * 0.5f, rightAxis)
                                    * boneSpine.rotation;
             }
             if (boneChest != null)
             {
                 boneChest.rotation = Quaternion.AngleAxis(wheelSpinDeg * 0.24f, upAxis)
-                                   * Quaternion.AngleAxis(8f + extraLean * 0.5f, rightAxis)
+                                   * Quaternion.AngleAxis(12f + extraLean * 0.5f, rightAxis)
                                    * boneChest.rotation;
             }
             if (boneHead != null)
             {
                 float lookYaw = isFirstPersonDriving ? camYawOffset : (currentSteerAngle * 0.45f - wheelSpinDeg * 0.35f);
                 boneHead.rotation = Quaternion.AngleAxis(lookYaw, upAxis)
-                                  * Quaternion.AngleAxis(-11f, rightAxis)
+                                  * Quaternion.AngleAxis(-19f, rightAxis)
                                   * boneHead.rotation;
             }
 
@@ -1070,26 +1071,26 @@ namespace GolfPrototype
             if (boneFootL != null)     boneFootL.rotation     = Quaternion.AngleAxis(footPitchDeg, kneeAxisL) * boneFootL.rotation;
             if (boneFootR != null)     boneFootR.rotation     = Quaternion.AngleAxis(footPitchDeg, kneeAxisR) * boneFootR.rotation;
 
-            // Precision 10-and-2 Steering Wheel Rim Grip (verified in Blender V3 across TPS + FPS straight/left/right!)
+            // Steering wheel rim grip just above 9-and-3
             if (steeringPivot != null)
             {
                 if (!wheelAxesReady) CalibrateSteeringWheelAxes();
 
-                const float rimRadius = 0.190f;
-                const float gripAngleRad = 22f * Mathf.Deg2Rad; // Classic 10-and-2 grip — crystal clear in BOTH FPS & TPS!
-                float cosA = Mathf.Cos(gripAngleRad);
-                float sinA = Mathf.Sin(gripAngleRad);
+                const float rimRadius = 0.193f;
+                float slip = wheelSpinDeg * (1f - WheelGripFollow);
+                float angL = (WheelGripAngle - slip) * Mathf.Deg2Rad, angR = (WheelGripAngle + slip) * Mathf.Deg2Rad;
 
-                Vector3 localRimL =  wheelLeftLocal * (rimRadius * cosA) + wheelUpLocal * (rimRadius * sinA);
-                Vector3 localRimR = -wheelLeftLocal * (rimRadius * cosA) + wheelUpLocal * (rimRadius * sinA);
-                Vector3 localTanL = (-wheelLeftLocal * sinA + wheelUpLocal * cosA).normalized;
-                Vector3 localTanR = ( wheelLeftLocal * sinA + wheelUpLocal * cosA).normalized;
+                Vector3 localRimL =  wheelLeftLocal * (rimRadius * Mathf.Cos(angL)) + wheelUpLocal * (rimRadius * Mathf.Sin(angL));
+                Vector3 localRimR = -wheelLeftLocal * (rimRadius * Mathf.Cos(angR)) + wheelUpLocal * (rimRadius * Mathf.Sin(angR));
+                Vector3 localTanL = (-wheelLeftLocal * Mathf.Sin(angL) + wheelUpLocal * Mathf.Cos(angL)).normalized;
+                Vector3 localTanR = ( wheelLeftLocal * Mathf.Sin(angR) + wheelUpLocal * Mathf.Cos(angR)).normalized;
 
                 Vector3 wheelCenter = steeringPivot.position;
                 Vector3 wheelAxisW = steeringPivot.TransformDirection(wheelAxisLocal).normalized;
 
-                Vector3 rimLW = steeringPivot.TransformPoint(localRimL);
-                Vector3 rimRW = steeringPivot.TransformPoint(localRimR);
+                float wheelScale = Mathf.Abs(steeringPivot.lossyScale.x);
+                Vector3 rimLW = wheelCenter + steeringPivot.TransformDirection(localRimL) * wheelScale;
+                Vector3 rimRW = wheelCenter + steeringPivot.TransformDirection(localRimR) * wheelScale;
                 Vector3 outLW = (rimLW - wheelCenter).normalized;
                 Vector3 outRW = (rimRW - wheelCenter).normalized;
                 Vector3 tanLW = steeringPivot.TransformDirection(localTanL).normalized;
@@ -1097,11 +1098,13 @@ namespace GolfPrototype
 
                 float charScale = driver.characterVisual != null ? driver.characterVisual.transform.lossyScale.y : 0.88f;
 
+                if (!GripWheel(true, boneUpperArmL, boneLowerArmL, boneHandL, rimLW, tanLW, -wheelAxisW, rightAxis, upAxis, fwdAxis, charScale))
                 SolveDrivingArmIK(true,  boneShoulderL, boneUpperArmL, boneLowerArmL, boneHandL,
                     restScaleUpperArmL, restScaleLowerArmL, restScaleHandL, armLenAxisL,
                     handRestOffsetL, handLocalThumbL,
                     rimLW, outLW, tanLW, wheelAxisW, rightAxis, upAxis, fwdAxis, charScale);
 
+                if (!GripWheel(false, boneUpperArmR, boneLowerArmR, boneHandR, rimRW, tanRW, -wheelAxisW, rightAxis, upAxis, fwdAxis, charScale))
                 SolveDrivingArmIK(false, boneShoulderR, boneUpperArmR, boneLowerArmR, boneHandR,
                     restScaleUpperArmR, restScaleLowerArmR, restScaleHandR, armLenAxisR,
                     handRestOffsetR, handLocalThumbR,
@@ -1286,6 +1289,7 @@ namespace GolfPrototype
             if (player == null) return;
 
             ClearPrompt();
+            player.EndInspect();
             driver = player;
             cam = player.playerCamera != null ? player.playerCamera : Camera.main;
             isOccupied = true;
@@ -1308,18 +1312,18 @@ namespace GolfPrototype
             player.transform.SetParent(seatParent, true);
 
             // Visually verified across 6 Blender V3 renders (v3_cart_side / 34 / fps_straight / fps_left / fps_right):
-            // +0.175m forward & -0.402m Y at scale 0.88 plants butt & green shorts 100% FLUSH ON TOP of the leather cushion
+            // +0.175m forward & -0.488m Y (yeni karakterin kalçası daha yukarıda) at scale 0.88 plants butt & green shorts 100% FLUSH ON TOP of the leather cushion
             // (zero seat clipping, zero shoe-vs-front-wall clipping, 6cm headroom under roof, both gloved hands locked at 10 & 2!)
             if (seatDriver != null)
             {
                 player.transform.position = seatDriver.position
                                           + seatParent.forward * 0.175f
-                                          + seatParent.up * -0.402f;
+                                          + seatParent.up * -0.488f;
                 player.transform.rotation = seatParent.rotation;
             }
             else
             {
-                player.transform.localPosition = new Vector3(-0.317f, 0.518f, -0.085f);
+                player.transform.localPosition = new Vector3(-0.317f, 0.432f, -0.085f);
                 player.transform.localRotation = Quaternion.identity;
             }
 
@@ -1394,6 +1398,10 @@ namespace GolfPrototype
                 }
             }
 
+            wheelGripL = boneHandL != null ? HandGrip.Create(visualRoot, boneHandL, true) : null;
+            wheelGripR = boneHandR != null ? HandGrip.Create(visualRoot, boneHandR, false) : null;
+            wheelArmL.Settled = wheelArmR.Settled = false;
+
             // Capture exact coordinate-invariant rest Hand orientation offsets while standing in neutral Idle!
             Transform refFrame = visualModel != null ? visualModel : transform;
             if (boneLowerArmL != null && boneHandL != null && boneLowerArmR != null && boneHandR != null)
@@ -1419,6 +1427,85 @@ namespace GolfPrototype
                 armLenAxisL = DetectBoneLengthAxis(boneUpperArmL, boneLowerArmL);
                 armLenAxisR = DetectBoneLengthAxis(boneUpperArmR, boneLowerArmR);
                 handBasisReady = true;
+            }
+        }
+
+        // Yeni karakterin parmak kemikleri varsa direksiyon gerçekten kavranır
+        private HandGrip wheelGripL, wheelGripR;
+        public float WheelReachError { get; private set; } // elin direksiyona uzaklığı (test için)
+        private const float WheelTube = 0.0185f; // direksiyon borusunun yarıçapı (modelden ölçüldü)
+
+        private class WheelArm { public float Swivel, Roll, Tilt = 14f; public bool Settled; }
+        private readonly WheelArm wheelArmL = new WheelArm(), wheelArmR = new WheelArm();
+        private const float WheelGripAngle = 20f;  // eller saat 9-3'ün biraz üstünde: ön kol direksiyona düz gelir
+        private const float WheelGripFollow = 0.7f; // sert dönüşte eldiven jantta hafifçe kayar, kol kendini zorlamaz
+
+        /// <summary>
+        /// Direksiyonu, bilek ön kolun devamında kalacak şekilde kavrar: elin jant etrafındaki yeri ve dirseğin duruşu
+        /// her karede birlikte aranır (aletlerdeki kol hesabının aynısı).
+        /// </summary>
+        private bool GripWheel(bool left, Transform upper, Transform lower, Transform hand, Vector3 rim, Vector3 rimTan, Vector3 away,
+            Vector3 rightAxis, Vector3 upAxis, Vector3 fwdAxis, float charScale)
+        {
+            HandGrip grip = left ? wheelGripL : wheelGripR;
+            if (grip == null || upper == null || lower == null || hand == null) return false;
+            HandGrip.Shape shape = grip.Solve(WheelTube / 0.88f, 0.55f);
+            WheelArm arm = left ? wheelArmL : wheelArmR;
+            float side = left ? -1f : 1f, l1 = Vector3.Distance(upper.position, lower.position), l2 = Vector3.Distance(lower.position, hand.position);
+            Vector3 along = rimTan.normalized, natural = Vector3.ProjectOnPlane(away, along).normalized;
+            Vector3 rest = rightAxis * (side * 0.35f) - upAxis * 0.55f - fwdAxis * 0.25f;
+
+            // Omuz, uzanan bir sürücüdeki gibi öne gelir: kol tam gerilmeden direksiyona yetişir
+            Hand(arm.Roll, arm.Tilt, out Vector3 wrist, out _, out _);
+            Transform clavicle = upper.parent;
+            for (int i = 0; clavicle != null && i < 3 && Vector3.Distance(upper.position, wrist) > (l1 + l2) * 0.95f; i++)
+            {
+                Quaternion pull = Quaternion.FromToRotation(upper.position - clavicle.position, wrist - clavicle.position);
+                float ang = Quaternion.Angle(Quaternion.identity, pull);
+                if (ang > 0.1f) clavicle.rotation = Quaternion.Slerp(Quaternion.identity, pull, Mathf.Min(1f, 9f / ang)) * clavicle.rotation;
+            }
+
+            Vector3 shoulder = upper.position;
+            float best = float.MaxValue, swivel = 0f, roll = 0f, tilt = 14f;
+            for (float q = -40f; q <= 80.1f; q += 15f)
+                for (float r = -100f; r <= 100f; r += 20f) Try(q, r);
+            for (float step = 8f; step > 0.9f; step *= 0.5f)
+            {
+                float q = swivel, r = roll;
+                Try(q - step, r); Try(q + step, r); Try(swivel, r - step); Try(swivel, r + step);
+            }
+            float k = arm.Settled ? 1f - Mathf.Exp(-14f * Time.deltaTime) : 1f;
+            arm.Swivel = Mathf.Lerp(arm.Swivel, swivel, k);
+            arm.Roll = Mathf.Lerp(arm.Roll, roll, k);
+            arm.Tilt = Mathf.Lerp(arm.Tilt, tilt, k);
+            arm.Settled = true;
+
+            Hand(arm.Roll, arm.Tilt, out wrist, out Vector3 fingers, out Vector3 thumb);
+            SolveTwoBoneArmIK(upper, lower, hand, wrist, GolfClubPoseAnimator.ElbowAt(shoulder, l1, l2, wrist, rest, side * arm.Swivel));
+            WheelReachError = Vector3.Distance(hand.position, wrist);
+
+            // Dönüşü ön kol üstlenir, bilek burulmaz
+            Vector3 axis = (hand.position - lower.position).normalized;
+            Vector3 now = Vector3.ProjectOnPlane(-hand.forward, axis), want = Vector3.ProjectOnPlane(thumb, axis);
+            if (now.sqrMagnitude > 0.001f && want.sqrMagnitude > 0.001f)
+                lower.rotation = Quaternion.AngleAxis(Vector3.SignedAngle(now, want, axis), axis) * lower.rotation;
+            hand.rotation = Quaternion.LookRotation(-thumb, fingers);
+            grip.Apply(shape, arm.Tilt, 1f);
+            return true;
+
+            void Hand(float r, float t, out Vector3 w, out Vector3 f, out Vector3 th)
+                => GolfClubPoseAnimator.HandPose(left, shape.Reach, shape.Depth, rim, along, natural, r, t, charScale, out w, out f, out th);
+
+            void Try(float q, float r)
+            {
+                q = Mathf.Clamp(q, -40f, 80f);
+                r = Mathf.Clamp(r, -100f, 100f);
+                Hand(r, arm.Tilt, out Vector3 w, out _, out _);
+                Vector3 elbow = GolfClubPoseAnimator.ElbowAt(shoulder, l1, l2, w, rest, side * q);
+                float cost = GolfClubPoseAnimator.Strain(shoulder, w, elbow, along, natural, r, side, rightAxis, upAxis, out float t)
+                           + (q / 75f) * (q / 75f) * 0.5f;
+                if (arm.Settled) cost += (arm.Roll - r) / 90f * ((arm.Roll - r) / 90f) * 0.08f; // eşit iki duruş arasında gidip gelmesin
+                if (cost < best) { best = cost; swivel = q; roll = r; tilt = t; }
             }
         }
 

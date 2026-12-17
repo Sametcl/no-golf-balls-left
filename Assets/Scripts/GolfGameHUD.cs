@@ -275,7 +275,7 @@ namespace GolfPrototype
             bool shopOpen = GolfShopUI.Instance != null && GolfShopUI.Instance.IsOpen;
             bool driving = fpsController != null && fpsController.IsDriving;
 
-            // [M] shortcut -> Open/Close Golf Shop (from anywhere while on foot!)
+            // [M] shortcut -> Open/Close Golf Shop (only works next to the shop attendant; see GolfShopUI.SetShopOpen)
             if (kb != null && !driving && kb.mKey.wasPressedThisFrame)
             {
                 if (IsQuestsOpen) SetQuestsOpen(false);
@@ -320,7 +320,7 @@ namespace GolfPrototype
             // Hide crosshair & ball pickup prompt whenever any modal is open
             if (crosshairRoot != null)
             {
-                bool showCrosshair = !shopOpen && !IsQuestsOpen;
+                bool showCrosshair = !shopOpen && !IsQuestsOpen && !(fpsController != null && fpsController.IsInspecting);
                 if (crosshairRoot.activeSelf != showCrosshair) crosshairRoot.SetActive(showCrosshair);
                 if (!showCrosshair && ballPromptRoot != null && ballPromptRoot.activeSelf)
                 {

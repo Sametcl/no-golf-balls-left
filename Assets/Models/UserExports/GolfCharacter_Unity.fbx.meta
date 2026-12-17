@@ -23,20 +23,20 @@ ModelImporter:
     animationDoRetargetingWarnings: 0
     importAnimatedCustomProperties: 0
     importConstraints: 0
-    animationCompression: 1
-    animationRotationError: 0.5
-    animationPositionError: 0.5
-    animationScaleError: 0.5
+    animationCompression: 3
+    animationRotationError: 0.1
+    animationPositionError: 0.1
+    animationScaleError: 0.1
     animationWrapMode: 0
     extraExposedTransformPaths: []
     extraUserProperties: []
     clipAnimations:
     - serializedVersion: 16
-      name: Idle
-      takeName: Idle
-      internalID: -3100369314251171874
+      name: GolfPlayer_Rig|GolfPlayer_Rig|Idle
+      takeName: GolfPlayer_Rig|GolfPlayer_Rig|Idle
+      internalID: 1022768317112981388
       firstFrame: 0
-      lastFrame: 60
+      lastFrame: 120
       wrapMode: 0
       orientationOffsetY: 0
       level: 0
@@ -61,11 +61,69 @@ ModelImporter:
       maskSource: {instanceID: 0}
       additiveReferencePoseFrame: 0
     - serializedVersion: 16
-      name: Walk
-      takeName: Walk
-      internalID: 2667949614841947897
+      name: GolfPlayer_Rig|GolfPlayer_Rig|Jump
+      takeName: GolfPlayer_Rig|GolfPlayer_Rig|Jump
+      internalID: 5390306368230254494
       firstFrame: 0
-      lastFrame: 60
+      lastFrame: 80
+      wrapMode: 0
+      orientationOffsetY: 0
+      level: 0
+      cycleOffset: 0
+      loop: 0
+      hasAdditiveReferencePose: 0
+      loopTime: 0
+      loopBlend: 0
+      loopBlendOrientation: 0
+      loopBlendPositionY: 0
+      loopBlendPositionXZ: 0
+      keepOriginalOrientation: 0
+      keepOriginalPositionY: 1
+      keepOriginalPositionXZ: 0
+      heightFromFeet: 0
+      mirror: 0
+      bodyMask: 01000000010000000100000001000000010000000100000001000000010000000100000001000000010000000100000001000000
+      curves: []
+      events: []
+      transformMask: []
+      maskType: 3
+      maskSource: {instanceID: 0}
+      additiveReferencePoseFrame: 0
+    - serializedVersion: 16
+      name: GolfPlayer_Rig|GolfPlayer_Rig|Land
+      takeName: GolfPlayer_Rig|GolfPlayer_Rig|Land
+      internalID: -952082341201837789
+      firstFrame: 0
+      lastFrame: 36
+      wrapMode: 0
+      orientationOffsetY: 0
+      level: 0
+      cycleOffset: 0
+      loop: 0
+      hasAdditiveReferencePose: 0
+      loopTime: 0
+      loopBlend: 0
+      loopBlendOrientation: 0
+      loopBlendPositionY: 0
+      loopBlendPositionXZ: 0
+      keepOriginalOrientation: 0
+      keepOriginalPositionY: 1
+      keepOriginalPositionXZ: 0
+      heightFromFeet: 0
+      mirror: 0
+      bodyMask: 01000000010000000100000001000000010000000100000001000000010000000100000001000000010000000100000001000000
+      curves: []
+      events: []
+      transformMask: []
+      maskType: 3
+      maskSource: {instanceID: 0}
+      additiveReferencePoseFrame: 0
+    - serializedVersion: 16
+      name: GolfPlayer_Rig|GolfPlayer_Rig|Run
+      takeName: GolfPlayer_Rig|GolfPlayer_Rig|Run
+      internalID: 7197517144082282103
+      firstFrame: 0
+      lastFrame: 32
       wrapMode: 0
       orientationOffsetY: 0
       level: 0
@@ -90,11 +148,11 @@ ModelImporter:
       maskSource: {instanceID: 0}
       additiveReferencePoseFrame: 0
     - serializedVersion: 16
-      name: Walk_FwdLeft
-      takeName: Walk_FwdLeft
-      internalID: -4981274094804037986
+      name: GolfPlayer_Rig|GolfPlayer_Rig|Run_Back
+      takeName: GolfPlayer_Rig|GolfPlayer_Rig|Run_Back
+      internalID: 5587972504996077781
       firstFrame: 0
-      lastFrame: 60
+      lastFrame: 32
       wrapMode: 0
       orientationOffsetY: 0
       level: 0
@@ -119,11 +177,11 @@ ModelImporter:
       maskSource: {instanceID: 0}
       additiveReferencePoseFrame: 0
     - serializedVersion: 16
-      name: Walk_FwdRight
-      takeName: Walk_FwdRight
-      internalID: -6217410184120624245
+      name: GolfPlayer_Rig|GolfPlayer_Rig|Run_BackLeft
+      takeName: GolfPlayer_Rig|GolfPlayer_Rig|Run_BackLeft
+      internalID: -3106885941742546121
       firstFrame: 0
-      lastFrame: 60
+      lastFrame: 32
       wrapMode: 0
       orientationOffsetY: 0
       level: 0
@@ -148,11 +206,11 @@ ModelImporter:
       maskSource: {instanceID: 0}
       additiveReferencePoseFrame: 0
     - serializedVersion: 16
-      name: Walk_Left
-      takeName: Walk_Left
-      internalID: 3181247434301863579
+      name: GolfPlayer_Rig|GolfPlayer_Rig|Run_BackRight
+      takeName: GolfPlayer_Rig|GolfPlayer_Rig|Run_BackRight
+      internalID: 1217408338394056875
       firstFrame: 0
-      lastFrame: 60
+      lastFrame: 32
       wrapMode: 0
       orientationOffsetY: 0
       level: 0
@@ -177,11 +235,11 @@ ModelImporter:
       maskSource: {instanceID: 0}
       additiveReferencePoseFrame: 0
     - serializedVersion: 16
-      name: Walk_Right
-      takeName: Walk_Right
-      internalID: -8164173446588539326
+      name: GolfPlayer_Rig|GolfPlayer_Rig|Run_FwdLeft
+      takeName: GolfPlayer_Rig|GolfPlayer_Rig|Run_FwdLeft
+      internalID: 6397098280013942346
       firstFrame: 0
-      lastFrame: 60
+      lastFrame: 32
       wrapMode: 0
       orientationOffsetY: 0
       level: 0
@@ -206,11 +264,11 @@ ModelImporter:
       maskSource: {instanceID: 0}
       additiveReferencePoseFrame: 0
     - serializedVersion: 16
-      name: Walk_BackLeft
-      takeName: Walk_BackLeft
-      internalID: 5566464798766423281
+      name: GolfPlayer_Rig|GolfPlayer_Rig|Run_FwdRight
+      takeName: GolfPlayer_Rig|GolfPlayer_Rig|Run_FwdRight
+      internalID: 5357749915033554349
       firstFrame: 0
-      lastFrame: 60
+      lastFrame: 32
       wrapMode: 0
       orientationOffsetY: 0
       level: 0
@@ -235,11 +293,11 @@ ModelImporter:
       maskSource: {instanceID: 0}
       additiveReferencePoseFrame: 0
     - serializedVersion: 16
-      name: Walk_BackRight
-      takeName: Walk_BackRight
-      internalID: 6624624282624489339
+      name: GolfPlayer_Rig|GolfPlayer_Rig|Run_Left
+      takeName: GolfPlayer_Rig|GolfPlayer_Rig|Run_Left
+      internalID: -4771406667209242007
       firstFrame: 0
-      lastFrame: 60
+      lastFrame: 32
       wrapMode: 0
       orientationOffsetY: 0
       level: 0
@@ -264,11 +322,11 @@ ModelImporter:
       maskSource: {instanceID: 0}
       additiveReferencePoseFrame: 0
     - serializedVersion: 16
-      name: Walk_Back
-      takeName: Walk_Back
-      internalID: 590029054382176139
+      name: GolfPlayer_Rig|GolfPlayer_Rig|Run_Right
+      takeName: GolfPlayer_Rig|GolfPlayer_Rig|Run_Right
+      internalID: 9162678154836648040
       firstFrame: 0
-      lastFrame: 60
+      lastFrame: 32
       wrapMode: 0
       orientationOffsetY: 0
       level: 0
@@ -293,11 +351,11 @@ ModelImporter:
       maskSource: {instanceID: 0}
       additiveReferencePoseFrame: 0
     - serializedVersion: 16
-      name: Run
-      takeName: Run
-      internalID: 5522812681064789136
+      name: GolfPlayer_Rig|GolfPlayer_Rig|Stroll
+      takeName: GolfPlayer_Rig|GolfPlayer_Rig|Stroll
+      internalID: -1321282963594487079
       firstFrame: 0
-      lastFrame: 60
+      lastFrame: 44
       wrapMode: 0
       orientationOffsetY: 0
       level: 0
@@ -322,11 +380,11 @@ ModelImporter:
       maskSource: {instanceID: 0}
       additiveReferencePoseFrame: 0
     - serializedVersion: 16
-      name: Run_FwdLeft
-      takeName: Run_FwdLeft
-      internalID: -7859604674525622598
+      name: GolfPlayer_Rig|GolfPlayer_Rig|Stroll_Back
+      takeName: GolfPlayer_Rig|GolfPlayer_Rig|Stroll_Back
+      internalID: 1922483218860644245
       firstFrame: 0
-      lastFrame: 60
+      lastFrame: 44
       wrapMode: 0
       orientationOffsetY: 0
       level: 0
@@ -351,11 +409,11 @@ ModelImporter:
       maskSource: {instanceID: 0}
       additiveReferencePoseFrame: 0
     - serializedVersion: 16
-      name: Run_FwdRight
-      takeName: Run_FwdRight
-      internalID: -8505227428543051841
+      name: GolfPlayer_Rig|GolfPlayer_Rig|Stroll_BackLeft
+      takeName: GolfPlayer_Rig|GolfPlayer_Rig|Stroll_BackLeft
+      internalID: 4956815954894415187
       firstFrame: 0
-      lastFrame: 60
+      lastFrame: 44
       wrapMode: 0
       orientationOffsetY: 0
       level: 0
@@ -380,11 +438,11 @@ ModelImporter:
       maskSource: {instanceID: 0}
       additiveReferencePoseFrame: 0
     - serializedVersion: 16
-      name: Run_Left
-      takeName: Run_Left
-      internalID: -4810848800342533127
+      name: GolfPlayer_Rig|GolfPlayer_Rig|Stroll_BackRight
+      takeName: GolfPlayer_Rig|GolfPlayer_Rig|Stroll_BackRight
+      internalID: -8904828959801877221
       firstFrame: 0
-      lastFrame: 60
+      lastFrame: 44
       wrapMode: 0
       orientationOffsetY: 0
       level: 0
@@ -409,11 +467,11 @@ ModelImporter:
       maskSource: {instanceID: 0}
       additiveReferencePoseFrame: 0
     - serializedVersion: 16
-      name: Run_Right
-      takeName: Run_Right
-      internalID: 3304999090146950619
+      name: GolfPlayer_Rig|GolfPlayer_Rig|Stroll_FwdLeft
+      takeName: GolfPlayer_Rig|GolfPlayer_Rig|Stroll_FwdLeft
+      internalID: 4266421490735007875
       firstFrame: 0
-      lastFrame: 60
+      lastFrame: 44
       wrapMode: 0
       orientationOffsetY: 0
       level: 0
@@ -438,11 +496,11 @@ ModelImporter:
       maskSource: {instanceID: 0}
       additiveReferencePoseFrame: 0
     - serializedVersion: 16
-      name: Run_BackLeft
-      takeName: Run_BackLeft
-      internalID: 4337508221818252317
+      name: GolfPlayer_Rig|GolfPlayer_Rig|Stroll_FwdRight
+      takeName: GolfPlayer_Rig|GolfPlayer_Rig|Stroll_FwdRight
+      internalID: 8919905343764260566
       firstFrame: 0
-      lastFrame: 60
+      lastFrame: 44
       wrapMode: 0
       orientationOffsetY: 0
       level: 0
@@ -467,11 +525,11 @@ ModelImporter:
       maskSource: {instanceID: 0}
       additiveReferencePoseFrame: 0
     - serializedVersion: 16
-      name: Run_BackRight
-      takeName: Run_BackRight
-      internalID: 5830384713823128668
+      name: GolfPlayer_Rig|GolfPlayer_Rig|Stroll_Left
+      takeName: GolfPlayer_Rig|GolfPlayer_Rig|Stroll_Left
+      internalID: -8046159711005638764
       firstFrame: 0
-      lastFrame: 60
+      lastFrame: 44
       wrapMode: 0
       orientationOffsetY: 0
       level: 0
@@ -496,11 +554,11 @@ ModelImporter:
       maskSource: {instanceID: 0}
       additiveReferencePoseFrame: 0
     - serializedVersion: 16
-      name: Run_Back
-      takeName: Run_Back
-      internalID: 910671905830426635
+      name: GolfPlayer_Rig|GolfPlayer_Rig|Stroll_Right
+      takeName: GolfPlayer_Rig|GolfPlayer_Rig|Stroll_Right
+      internalID: 6715957107198918437
       firstFrame: 0
-      lastFrame: 60
+      lastFrame: 44
       wrapMode: 0
       orientationOffsetY: 0
       level: 0
@@ -525,11 +583,11 @@ ModelImporter:
       maskSource: {instanceID: 0}
       additiveReferencePoseFrame: 0
     - serializedVersion: 16
-      name: Jump
-      takeName: Jump
-      internalID: 5539831331247536789
+      name: GolfPlayer_Rig|GolfPlayer_Rig|Swim_Back_Fast
+      takeName: GolfPlayer_Rig|GolfPlayer_Rig|Swim_Back_Fast
+      internalID: -888938858244185315
       firstFrame: 0
-      lastFrame: 60
+      lastFrame: 120
       wrapMode: 0
       orientationOffsetY: 0
       level: 0
@@ -554,11 +612,11 @@ ModelImporter:
       maskSource: {instanceID: 0}
       additiveReferencePoseFrame: 0
     - serializedVersion: 16
-      name: Swim_Idle
-      takeName: Swim_Idle
-      internalID: -7833822941507725128
+      name: GolfPlayer_Rig|GolfPlayer_Rig|Swim_Back_Slow
+      takeName: GolfPlayer_Rig|GolfPlayer_Rig|Swim_Back_Slow
+      internalID: -4762979267016200391
       firstFrame: 0
-      lastFrame: 60
+      lastFrame: 120
       wrapMode: 0
       orientationOffsetY: 0
       level: 0
@@ -583,11 +641,11 @@ ModelImporter:
       maskSource: {instanceID: 0}
       additiveReferencePoseFrame: 0
     - serializedVersion: 16
-      name: Swim_Fwd_Slow
-      takeName: Swim_Fwd_Slow
-      internalID: -4731686919730095702
+      name: GolfPlayer_Rig|GolfPlayer_Rig|Swim_Fwd_Fast
+      takeName: GolfPlayer_Rig|GolfPlayer_Rig|Swim_Fwd_Fast
+      internalID: -5865553128008567365
       firstFrame: 0
-      lastFrame: 60
+      lastFrame: 120
       wrapMode: 0
       orientationOffsetY: 0
       level: 0
@@ -612,11 +670,11 @@ ModelImporter:
       maskSource: {instanceID: 0}
       additiveReferencePoseFrame: 0
     - serializedVersion: 16
-      name: Swim_Fwd_Fast
-      takeName: Swim_Fwd_Fast
-      internalID: 1759303420252875491
+      name: GolfPlayer_Rig|GolfPlayer_Rig|Swim_Fwd_Slow
+      takeName: GolfPlayer_Rig|GolfPlayer_Rig|Swim_Fwd_Slow
+      internalID: -7263524873794194664
       firstFrame: 0
-      lastFrame: 60
+      lastFrame: 120
       wrapMode: 0
       orientationOffsetY: 0
       level: 0
@@ -641,11 +699,11 @@ ModelImporter:
       maskSource: {instanceID: 0}
       additiveReferencePoseFrame: 0
     - serializedVersion: 16
-      name: Swim_Back_Slow
-      takeName: Swim_Back_Slow
-      internalID: -884858736762549842
+      name: GolfPlayer_Rig|GolfPlayer_Rig|Swim_Idle
+      takeName: GolfPlayer_Rig|GolfPlayer_Rig|Swim_Idle
+      internalID: 7708245795896073065
       firstFrame: 0
-      lastFrame: 60
+      lastFrame: 120
       wrapMode: 0
       orientationOffsetY: 0
       level: 0
@@ -670,11 +728,11 @@ ModelImporter:
       maskSource: {instanceID: 0}
       additiveReferencePoseFrame: 0
     - serializedVersion: 16
-      name: Swim_Back_Fast
-      takeName: Swim_Back_Fast
-      internalID: -6475124231111019322
+      name: GolfPlayer_Rig|GolfPlayer_Rig|Swim_Left_Fast
+      takeName: GolfPlayer_Rig|GolfPlayer_Rig|Swim_Left_Fast
+      internalID: -2418118872271893896
       firstFrame: 0
-      lastFrame: 60
+      lastFrame: 120
       wrapMode: 0
       orientationOffsetY: 0
       level: 0
@@ -699,11 +757,11 @@ ModelImporter:
       maskSource: {instanceID: 0}
       additiveReferencePoseFrame: 0
     - serializedVersion: 16
-      name: Swim_Left_Slow
-      takeName: Swim_Left_Slow
-      internalID: -3379230236386208592
+      name: GolfPlayer_Rig|GolfPlayer_Rig|Swim_Left_Slow
+      takeName: GolfPlayer_Rig|GolfPlayer_Rig|Swim_Left_Slow
+      internalID: -5852273683409467560
       firstFrame: 0
-      lastFrame: 60
+      lastFrame: 120
       wrapMode: 0
       orientationOffsetY: 0
       level: 0
@@ -728,11 +786,11 @@ ModelImporter:
       maskSource: {instanceID: 0}
       additiveReferencePoseFrame: 0
     - serializedVersion: 16
-      name: Swim_Left_Fast
-      takeName: Swim_Left_Fast
-      internalID: 9070615686765794987
+      name: GolfPlayer_Rig|GolfPlayer_Rig|Swim_Right_Fast
+      takeName: GolfPlayer_Rig|GolfPlayer_Rig|Swim_Right_Fast
+      internalID: -3804595017575250622
       firstFrame: 0
-      lastFrame: 60
+      lastFrame: 120
       wrapMode: 0
       orientationOffsetY: 0
       level: 0
@@ -757,11 +815,11 @@ ModelImporter:
       maskSource: {instanceID: 0}
       additiveReferencePoseFrame: 0
     - serializedVersion: 16
-      name: Swim_Right_Slow
-      takeName: Swim_Right_Slow
-      internalID: -5047967500381836711
+      name: GolfPlayer_Rig|GolfPlayer_Rig|Swim_Right_Slow
+      takeName: GolfPlayer_Rig|GolfPlayer_Rig|Swim_Right_Slow
+      internalID: -8392599137789855564
       firstFrame: 0
-      lastFrame: 60
+      lastFrame: 120
       wrapMode: 0
       orientationOffsetY: 0
       level: 0
@@ -786,11 +844,11 @@ ModelImporter:
       maskSource: {instanceID: 0}
       additiveReferencePoseFrame: 0
     - serializedVersion: 16
-      name: Swim_Right_Fast
-      takeName: Swim_Right_Fast
-      internalID: -7988186582950453462
+      name: GolfPlayer_Rig|GolfPlayer_Rig|Walk
+      takeName: GolfPlayer_Rig|GolfPlayer_Rig|Walk
+      internalID: 4657462453629522482
       firstFrame: 0
-      lastFrame: 60
+      lastFrame: 36
       wrapMode: 0
       orientationOffsetY: 0
       level: 0
@@ -814,7 +872,210 @@ ModelImporter:
       maskType: 3
       maskSource: {instanceID: 0}
       additiveReferencePoseFrame: 0
-    isReadable: 0
+    - serializedVersion: 16
+      name: GolfPlayer_Rig|GolfPlayer_Rig|Walk_Back
+      takeName: GolfPlayer_Rig|GolfPlayer_Rig|Walk_Back
+      internalID: -4075171064634038194
+      firstFrame: 0
+      lastFrame: 36
+      wrapMode: 0
+      orientationOffsetY: 0
+      level: 0
+      cycleOffset: 0
+      loop: 0
+      hasAdditiveReferencePose: 0
+      loopTime: 1
+      loopBlend: 0
+      loopBlendOrientation: 0
+      loopBlendPositionY: 0
+      loopBlendPositionXZ: 0
+      keepOriginalOrientation: 0
+      keepOriginalPositionY: 1
+      keepOriginalPositionXZ: 0
+      heightFromFeet: 0
+      mirror: 0
+      bodyMask: 01000000010000000100000001000000010000000100000001000000010000000100000001000000010000000100000001000000
+      curves: []
+      events: []
+      transformMask: []
+      maskType: 3
+      maskSource: {instanceID: 0}
+      additiveReferencePoseFrame: 0
+    - serializedVersion: 16
+      name: GolfPlayer_Rig|GolfPlayer_Rig|Walk_BackLeft
+      takeName: GolfPlayer_Rig|GolfPlayer_Rig|Walk_BackLeft
+      internalID: 3299316947709959258
+      firstFrame: 0
+      lastFrame: 36
+      wrapMode: 0
+      orientationOffsetY: 0
+      level: 0
+      cycleOffset: 0
+      loop: 0
+      hasAdditiveReferencePose: 0
+      loopTime: 1
+      loopBlend: 0
+      loopBlendOrientation: 0
+      loopBlendPositionY: 0
+      loopBlendPositionXZ: 0
+      keepOriginalOrientation: 0
+      keepOriginalPositionY: 1
+      keepOriginalPositionXZ: 0
+      heightFromFeet: 0
+      mirror: 0
+      bodyMask: 01000000010000000100000001000000010000000100000001000000010000000100000001000000010000000100000001000000
+      curves: []
+      events: []
+      transformMask: []
+      maskType: 3
+      maskSource: {instanceID: 0}
+      additiveReferencePoseFrame: 0
+    - serializedVersion: 16
+      name: GolfPlayer_Rig|GolfPlayer_Rig|Walk_BackRight
+      takeName: GolfPlayer_Rig|GolfPlayer_Rig|Walk_BackRight
+      internalID: 2027251612080713828
+      firstFrame: 0
+      lastFrame: 36
+      wrapMode: 0
+      orientationOffsetY: 0
+      level: 0
+      cycleOffset: 0
+      loop: 0
+      hasAdditiveReferencePose: 0
+      loopTime: 1
+      loopBlend: 0
+      loopBlendOrientation: 0
+      loopBlendPositionY: 0
+      loopBlendPositionXZ: 0
+      keepOriginalOrientation: 0
+      keepOriginalPositionY: 1
+      keepOriginalPositionXZ: 0
+      heightFromFeet: 0
+      mirror: 0
+      bodyMask: 01000000010000000100000001000000010000000100000001000000010000000100000001000000010000000100000001000000
+      curves: []
+      events: []
+      transformMask: []
+      maskType: 3
+      maskSource: {instanceID: 0}
+      additiveReferencePoseFrame: 0
+    - serializedVersion: 16
+      name: GolfPlayer_Rig|GolfPlayer_Rig|Walk_FwdLeft
+      takeName: GolfPlayer_Rig|GolfPlayer_Rig|Walk_FwdLeft
+      internalID: -1637948590038982433
+      firstFrame: 0
+      lastFrame: 36
+      wrapMode: 0
+      orientationOffsetY: 0
+      level: 0
+      cycleOffset: 0
+      loop: 0
+      hasAdditiveReferencePose: 0
+      loopTime: 1
+      loopBlend: 0
+      loopBlendOrientation: 0
+      loopBlendPositionY: 0
+      loopBlendPositionXZ: 0
+      keepOriginalOrientation: 0
+      keepOriginalPositionY: 1
+      keepOriginalPositionXZ: 0
+      heightFromFeet: 0
+      mirror: 0
+      bodyMask: 01000000010000000100000001000000010000000100000001000000010000000100000001000000010000000100000001000000
+      curves: []
+      events: []
+      transformMask: []
+      maskType: 3
+      maskSource: {instanceID: 0}
+      additiveReferencePoseFrame: 0
+    - serializedVersion: 16
+      name: GolfPlayer_Rig|GolfPlayer_Rig|Walk_FwdRight
+      takeName: GolfPlayer_Rig|GolfPlayer_Rig|Walk_FwdRight
+      internalID: 6755374990345222216
+      firstFrame: 0
+      lastFrame: 36
+      wrapMode: 0
+      orientationOffsetY: 0
+      level: 0
+      cycleOffset: 0
+      loop: 0
+      hasAdditiveReferencePose: 0
+      loopTime: 1
+      loopBlend: 0
+      loopBlendOrientation: 0
+      loopBlendPositionY: 0
+      loopBlendPositionXZ: 0
+      keepOriginalOrientation: 0
+      keepOriginalPositionY: 1
+      keepOriginalPositionXZ: 0
+      heightFromFeet: 0
+      mirror: 0
+      bodyMask: 01000000010000000100000001000000010000000100000001000000010000000100000001000000010000000100000001000000
+      curves: []
+      events: []
+      transformMask: []
+      maskType: 3
+      maskSource: {instanceID: 0}
+      additiveReferencePoseFrame: 0
+    - serializedVersion: 16
+      name: GolfPlayer_Rig|GolfPlayer_Rig|Walk_Left
+      takeName: GolfPlayer_Rig|GolfPlayer_Rig|Walk_Left
+      internalID: -828083668367600074
+      firstFrame: 0
+      lastFrame: 36
+      wrapMode: 0
+      orientationOffsetY: 0
+      level: 0
+      cycleOffset: 0
+      loop: 0
+      hasAdditiveReferencePose: 0
+      loopTime: 1
+      loopBlend: 0
+      loopBlendOrientation: 0
+      loopBlendPositionY: 0
+      loopBlendPositionXZ: 0
+      keepOriginalOrientation: 0
+      keepOriginalPositionY: 1
+      keepOriginalPositionXZ: 0
+      heightFromFeet: 0
+      mirror: 0
+      bodyMask: 01000000010000000100000001000000010000000100000001000000010000000100000001000000010000000100000001000000
+      curves: []
+      events: []
+      transformMask: []
+      maskType: 3
+      maskSource: {instanceID: 0}
+      additiveReferencePoseFrame: 0
+    - serializedVersion: 16
+      name: GolfPlayer_Rig|GolfPlayer_Rig|Walk_Right
+      takeName: GolfPlayer_Rig|GolfPlayer_Rig|Walk_Right
+      internalID: -6179238207738825181
+      firstFrame: 0
+      lastFrame: 36
+      wrapMode: 0
+      orientationOffsetY: 0
+      level: 0
+      cycleOffset: 0
+      loop: 0
+      hasAdditiveReferencePose: 0
+      loopTime: 1
+      loopBlend: 0
+      loopBlendOrientation: 0
+      loopBlendPositionY: 0
+      loopBlendPositionXZ: 0
+      keepOriginalOrientation: 0
+      keepOriginalPositionY: 1
+      keepOriginalPositionXZ: 0
+      heightFromFeet: 0
+      mirror: 0
+      bodyMask: 01000000010000000100000001000000010000000100000001000000010000000100000001000000010000000100000001000000
+      curves: []
+      events: []
+      transformMask: []
+      maskType: 3
+      maskSource: {instanceID: 0}
+      additiveReferencePoseFrame: 0
+    isReadable: 1
   meshes:
     lODScreenPercentages: []
     globalScale: 1

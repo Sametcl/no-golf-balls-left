@@ -31,9 +31,10 @@ namespace GolfPrototype
         private Transform hipsBone;
         private GameObject activeToolObj;
         private Transform activeSpinDrum;
-        private Transform activeIntakePoint;
-        private Transform activeHitPoint;
+        private DrumRoller roller;
+        private Transform activeFillPoint;
         private GameObject beltPouchInstance;
+        private GolfClubPoseAnimator clubPose; // Tüm aletlerde iki elle tutuş + golf salınımı (FPS & TPS)
 
         private ToolId currentBuiltTool = ToolId.None;
         private bool currentBuiltInFps = false;
@@ -49,7 +50,6 @@ namespace GolfPrototype
         private float actionAnim = 0f;
         private float actionCooldown = 0f;
         private float swayTimer = 0f;
-        private float drumSpinAngle = 0f;
         private float autoRollCollectTimer = 0f;
         private bool dropPromptShown = false;
 
@@ -186,6 +186,14 @@ namespace GolfPrototype
                     if (t.name == "Hand.R") tpsHandBone = t;
                     else if (t.name == "Hips") hipsBone = t;
                 }
+
+                if (clubPose == null)
+                {
+                    var pose = fpsController.gameObject.AddComponent<GolfClubPoseAnimator>();
+                    if (pose.Init(fpsController, fpsController.characterVisual.transform)) clubPose = pose;
+                    else Destroy(pose); // İskelet bulunamadı → eski sabit tutuş kullanılır
+                    JointFollower.Attach(fpsController.gameObject, fpsController.characterVisual.transform);
+                }
             }
         }
 
@@ -248,6 +256,7 @@ namespace GolfPrototype
 
         private void RebuildActiveTool(ToolId tool, bool inFps)
         {
+            if (clubPose != null) clubPose.SetTool(null, tool);
             if (activeToolObj != null)
             {
                 Destroy(activeToolObj);
@@ -255,8 +264,7 @@ namespace GolfPrototype
             }
             insideVisualBalls.Clear();
             activeSpinDrum = null;
-            activeIntakePoint = null;
-            activeHitPoint = null;
+            activeFillPoint = null;
 
             currentBuiltTool = tool;
             currentBuiltInFps = inFps;
@@ -269,23 +277,27 @@ namespace GolfPrototype
 
             activeToolObj = Instantiate(prefab, parent, false);
             activeToolObj.name = "Equipped_" + tool;
-            StripCollidersAndNormalizeRenderers(activeToolObj, inFps);
+            bool heldByHands = clubPose != null;
+            StripCollidersAndNormalizeRenderers(activeToolObj, inFps && !heldByHands);
 
             PoseOffset pose = inFps ? GetFpsPose(tool) : GetTpsPose(tool);
             activeToolObj.transform.localPosition = pose.Pos;
             activeToolObj.transform.localRotation = Quaternion.Euler(pose.Euler);
             activeToolObj.transform.localScale = Vector3.one * pose.Scale;
+            if (heldByHands) clubPose.SetTool(activeToolObj.transform, tool); // Konumu artık eller belirler
 
             // Locate mechanical sockets exported from Blender!
             foreach (Transform ch in activeToolObj.GetComponentsInChildren<Transform>(true))
             {
-                if (ch.name == "Spin_Drum") activeSpinDrum = ch;
-                else if (ch.name == "Intake_Point") activeIntakePoint = ch;
-                else if (ch.name == "Hit_Point") activeHitPoint = ch;
+                // Blender aynı adı ikinci kez kullanınca sonuna ".001" ekler (Orta Boy Döner Kafes: "Spin_Drum.001")
+                if (ch.name.StartsWith("Spin_Drum")) activeSpinDrum = ch;
+                else if (ch.name.StartsWith("Hopper_Fill")) activeFillPoint = ch;
             }
+            roller = activeSpinDrum == null ? null : DrumRoller.Attach(activeSpinDrum, fpsController, tool == ToolId.MedRoller ? 24 : 20); // yerde sürülünce döner
 
             // Pre-build visual collected balls inside the drum / water scoop basket!
             BuildInsideVisualBalls(tool);
+            RefreshInsideVisualBalls(); // alet ya da kamera değişince toplanan toplar kaybolmasın
 
             equipAnim = 0f;
             actionAnim = 0f;
@@ -332,19 +344,20 @@ namespace GolfPrototype
                     new Vector3( 0.00f,  0.00f,  0.00f),
                 };
             }
-            else if (tool == ToolId.WaterScoopNet && activeIntakePoint != null)
+            else if (tool == ToolId.WaterScoopNet && activeFillPoint != null)
             {
-                container = activeIntakePoint;
+                // Sepet taşınırken tabanı -Z tarafıdır: toplar tel tabana iki sıra dizilir
+                container = activeFillPoint;
                 offsets = new[]
                 {
-                    new Vector3(-0.08f, -0.06f,  0.00f),
-                    new Vector3( 0.00f, -0.06f,  0.02f),
-                    new Vector3( 0.08f, -0.06f, -0.01f),
-                    new Vector3(-0.05f, -0.06f,  0.08f),
-                    new Vector3( 0.05f, -0.06f,  0.08f),
-                    new Vector3( 0.00f,  0.00f,  0.03f),
-                    new Vector3(-0.07f,  0.00f,  0.05f),
-                    new Vector3( 0.07f,  0.00f,  0.05f),
+                    new Vector3( 0.000f,  0.050f, -0.030f),
+                    new Vector3(-0.090f,  0.045f, -0.030f),
+                    new Vector3( 0.090f,  0.050f, -0.030f),
+                    new Vector3(-0.045f, -0.035f, -0.030f),
+                    new Vector3( 0.045f, -0.030f, -0.030f),
+                    new Vector3(-0.045f,  0.025f,  0.038f),
+                    new Vector3( 0.048f,  0.028f,  0.038f),
+                    new Vector3( 0.130f, -0.030f, -0.030f),
                 };
             }
 
@@ -451,7 +464,7 @@ namespace GolfPrototype
                 else if (kb.xKey.wasPressedThisFrame) wallet.HolsterTool();
             }
 
-            if (mouse != null && Cursor.lockState == CursorLockMode.Locked)
+            if (mouse != null && Cursor.lockState == CursorLockMode.Locked && !fpsController.IsInspecting)
             {
                 float scroll = mouse.scroll.ReadValue().y;
                 if (scroll > 10f) wallet.CycleSlot(-1);
@@ -503,7 +516,9 @@ namespace GolfPrototype
             }
 
             // 2) Automatic walk-rolling pickup for MiniRoller & MedRoller!
-            if (def != null && def.IsRoller && field != null && fpsController.HorizontalSpeed > 0.35f)
+            // Tambur yalnızca zeminde çalışır: zıplarken, düşerken ve yüzerken top toplamaz
+            bool rollerWorks = roller != null && roller.OnGround;
+            if (def != null && def.IsRoller && rollerWorks && field != null && fpsController.HorizontalSpeed > 0.35f)
             {
                 autoRollCollectTimer -= dt;
                 if (autoRollCollectTimer <= 0f)
@@ -512,7 +527,7 @@ namespace GolfPrototype
                     int room = wallet.GetCurrentMaxCapacity() - wallet.carriedBalls;
                     if (room > 0)
                     {
-                        Vector3 collectPos = transform.position + transform.forward * 1.05f;
+                        Vector3 collectPos = roller.transform.position; // toplar tamburun geçtiği yerden toplanır
                         float effectiveRadius = def.CollectRadius * wallet.CollectRadiusMultiplier;
                         int got = field.CollectBallsNear(collectPos, effectiveRadius, def.CanCollectInWater, room);
                         if (got > 0)
@@ -535,9 +550,10 @@ namespace GolfPrototype
             int aimedBallIdx = -1;
             bool aimedBallInWater = false;
             float aimedBallDist = float.MaxValue;
-            if (field != null && fpsController.playerCamera != null)
+            bool rollerInAir = def != null && def.IsRoller && !fpsController.FeetOnGround && !fpsController.IsInWater;
+            if (field != null && fpsController.playerCamera != null && !rollerInAir)
             {
-                Ray aimRay = fpsController.playerCamera.ViewportPointToRay(new Vector3(0.5f, 0.5f, 0f));
+                Ray aimRay = fpsController.AimRay;
                 float reachDist = ((def != null && def.CanCollectInWater) ? 5.2f : 4.4f) + wallet.CollectReachBonus;
                 if (field.FindBallUnderCrosshair(aimRay, transform.position, reachDist, out int targetIdx, out bool isWaterBall, out Vector3 targetPos))
                 {
@@ -574,6 +590,7 @@ namespace GolfPrototype
                         else
                         {
                             actionAnim = 1f;
+                            if (clubPose != null) clubPose.PlayCollect(targetPos);
                             actionCooldown = 0.22f * wallet.CollectCooldownMultiplier;
                             int collected = 0;
                             if (field.CollectBallByIndex(targetIdx))
@@ -615,20 +632,36 @@ namespace GolfPrototype
             {
                 if (def != null && def.IsClub && field != null)
                 {
-                    actionAnim = 1f;
-                    actionCooldown = 0.50f;
-                    Vector3 dir = fpsController.playerCamera != null ? fpsController.playerCamera.transform.forward : transform.forward;
-                    if (aimedBallIdx >= 0 && !aimedBallInWater && aimedBallDist <= 3.2f)
+                    int targetBall = aimedBallIdx >= 0 && !aimedBallInWater && aimedBallDist <= 3.2f ? aimedBallIdx : -1;
+                    if (clubPose != null && clubPose.HasClub)
                     {
-                        field.HitBallByIndex(aimedBallIdx, dir, 26f);
+                        // Top, sopa başı aşağı inip vurduğu anda fırlar (GolfClubPoseAnimator.ImpactTime)
+                        if (clubPose.StartSwing(() => StrikeBall(targetBall)))
+                        {
+                            actionCooldown = 0.85f;
+                        }
                     }
                     else
                     {
-                        Vector3 hitPos = transform.position + transform.forward * 1.25f;
-                        field.HitBallsWithClub(hitPos, dir, 1.45f, 26f);
+                        actionAnim = 1f;
+                        actionCooldown = 0.50f;
+                        StrikeBall(targetBall);
                     }
                 }
             }
+        }
+
+        private void StrikeBall(int ballIndex)
+        {
+            var field = GolfBallFieldManager.Instance;
+            if (field == null || fpsController == null) return;
+
+            Vector3 dir = fpsController.playerCamera != null ? fpsController.AimRay.direction : transform.forward;
+            // Nişan alınan top salınım sırasında toplandıysa öndeki en yakın topa vur
+            if (ballIndex >= 0 && field.HitBallByIndex(ballIndex, dir, 26f)) return;
+
+            Vector3 hitPos = transform.position + transform.forward * 1.25f;
+            field.HitBallsWithClub(hitPos, dir, 1.45f, 26f);
         }
 
         private static int RollDoubleBallBonus(PlayerWallet wallet, int collected)
@@ -652,21 +685,10 @@ namespace GolfPrototype
             equipAnim = Mathf.MoveTowards(equipAnim, 1f, dt * 4.5f);
             actionAnim = Mathf.MoveTowards(actionAnim, 0f, dt * 3.4f);
 
-            // Spin mechanical wire drum smoothly as player walks/rolls!
             ToolDef def = wallet.GetToolDef(wallet.ActiveTool);
-            if (activeSpinDrum != null && def != null && def.IsRoller)
-            {
-                float rollSpeed = fpsController.HorizontalSpeed + (actionAnim > 0.05f ? 3.5f : 0f);
-                if (rollSpeed > 0.1f)
-                {
-                    // Angular speed = v / r (~0.11m drum radius)
-                    drumSpinAngle = (drumSpinAngle + (rollSpeed / 0.11f) * Mathf.Rad2Deg * dt) % 360f;
-                    activeSpinDrum.localRotation = Quaternion.Euler(drumSpinAngle, 0f, 0f);
-                }
-            }
 
             // Smooth FPS Viewmodel draw-in, walk sway, and swing/scoop motion!
-            if (currentBuiltInFps)
+            if (currentBuiltInFps && !(clubPose != null && clubPose.HasTool))
             {
                 PoseOffset basePose = GetFpsPose(wallet.ActiveTool);
 

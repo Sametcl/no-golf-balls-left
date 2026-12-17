@@ -3,14 +3,36 @@ using UnityEngine.InputSystem;
 
 namespace GolfPrototype
 {
+    /// <summary>
+    /// Golf mağazasının kapısı / kapıdaki görevli. Mağazanın içine girilmez: oyuncu kapıya ya da kapının
+    /// önündeki görevliye bakıp [F] ile konuşur ve mağaza açılır.
+    /// - Kapı modu (eski kurulum): görünmez etkileşim noktası, sadece kapıya bakınca çalışır.
+    /// - Görevli modu (<see cref="facePlayer"/> / <see cref="showNameTag"/>): animasyonlu NPC oyuncuya döner,
+    ///   isim etiketi gösterir, selamlar; ona bakmak da kapıya bakmak gibi sayılır.
+    /// </summary>
     public class ShopkeeperInteractable : MonoBehaviour
     {
+        /// <summary>Oyuncu mağaza kapısının / görevlinin konuşma mesafesinde mi? (mağaza buna göre açılabilir)</summary>
+        public static bool IsPlayerInRange { get; private set; }
+
         [Header("Interaction")]
         public float interactDistance = 5.2f;
         public float lookAtDistance = 9.0f;
         public float turnSpeed = 4.0f;
         public string npcName = "Golf Satıcısı";
+        [Tooltip("Basit yukarı-aşağı nefes alma hareketi (animatörü olmayan NPC'ler için).")]
         public bool animateIdle = true;
+        [Tooltip("Kapı aranacak kök (boşsa parent kullanılır).")]
+        public Transform doorSearchRoot;
+
+        [Header("Attendant NPC")]
+        [Tooltip("Oyuncu yaklaşınca ona doğru döner.")]
+        public bool facePlayer = false;
+        [Tooltip("Başının üstünde isim etiketi gösterir.")]
+        public bool showNameTag = false;
+        public float nameTagHeight = 2.15f;
+        public string greetingLine = "";
+        public string farewellLine = "";
 
         private Transform playerTransform;
         private FPSController fpsController;
@@ -18,6 +40,18 @@ namespace GolfPrototype
         private Quaternion baseRotation;
         private bool isPlayerNear;
         private bool openedByDoor;
+        private bool wasShopOpen;
+
+        private Animator animator;
+        private readonly System.Collections.Generic.HashSet<int> animatorParams = new System.Collections.Generic.HashSet<int>();
+        private Transform nameTag;
+        private MeshRenderer nameTagRenderer;
+
+        private static readonly int SpeedHash = Animator.StringToHash("Speed");
+        private static readonly int MoveXHash = Animator.StringToHash("MoveX");
+        private static readonly int MoveZHash = Animator.StringToHash("MoveZ");
+        private static readonly int GroundedHash = Animator.StringToHash("IsGrounded");
+        private static readonly int SwimmingHash = Animator.StringToHash("IsSwimming");
 
         // Exact front double-door world bounds & colliders (auto-detected from parent GolfStore_Custom)
         private readonly System.Collections.Generic.List<Collider> doorColliders = new System.Collections.Generic.List<Collider>(4);
@@ -35,7 +69,20 @@ namespace GolfPrototype
                 playerTransform = fpsController.transform;
             }
 
+            animator = GetComponentInChildren<Animator>();
+            if (animator != null && animator.runtimeAnimatorController != null)
+            {
+                foreach (var p in animator.parameters) animatorParams.Add(p.nameHash);
+            }
+
             CacheStoreDoorTargets();
+            if (showNameTag) CreateNameTag();
+        }
+
+        private void OnDisable()
+        {
+            if (isPlayerNear || IsPlayerInRange) IsPlayerInRange = false;
+            isPlayerNear = false;
         }
 
         private void CacheStoreDoorTargets()
@@ -43,7 +90,7 @@ namespace GolfPrototype
             doorColliders.Clear();
             hasDoorBounds = false;
 
-            Transform searchRoot = transform.parent != null ? transform.parent : transform;
+            Transform searchRoot = doorSearchRoot != null ? doorSearchRoot : (transform.parent != null ? transform.parent : transform);
             foreach (Transform t in searchRoot.GetComponentsInChildren<Transform>(true))
             {
                 string ln = t.name.ToLowerInvariant();
@@ -78,6 +125,13 @@ namespace GolfPrototype
                 doorWorldBounds = new Bounds(transform.position + Vector3.up * 0.25f, new Vector3(2.4f, 2.4f, 1.4f));
                 hasDoorBounds = true;
             }
+
+            // Attendant: looking at the NPC itself counts as looking at the door.
+            foreach (var col in GetComponentsInChildren<Collider>(true))
+            {
+                doorColliders.Add(col);
+                doorWorldBounds.Encapsulate(col.bounds);
+            }
         }
 
         private Vector3 GetDoorFocusCenter()
@@ -87,7 +141,7 @@ namespace GolfPrototype
 
         private bool IsPlayerLookingAtDoor()
         {
-            if (fpsController == null || fpsController.IsDriving) return false;
+            if (fpsController == null || fpsController.IsDriving || fpsController.IsInspecting) return false;
             Camera playerCam = fpsController.playerCamera != null ? fpsController.playerCamera : Camera.main;
             if (playerCam == null) return false;
 
@@ -110,7 +164,7 @@ namespace GolfPrototype
             float playerAlongRay = Vector3.Dot(playerRef - aimRay.origin, aimRay.direction);
             float minHitDist = Mathf.Max(0.1f, playerAlongRay - 0.65f);
 
-            // 1) Direct raycast hit against actual store front door leaf colliders
+            // 1) Direct raycast hit against actual store front door leaf colliders (and the attendant)
             for (int i = 0; i < doorColliders.Count; i++)
             {
                 Collider c = doorColliders[i];
@@ -132,7 +186,9 @@ namespace GolfPrototype
 
         private void Update()
         {
-            // Gentle idle breathing animation (only for animated NPCs, not static door triggers)
+            KeepIdlePose();
+
+            // Gentle idle breathing animation (only for non-animated NPCs, not static door triggers)
             if (animateIdle)
             {
                 float breathe = Mathf.Sin(Time.time * 2.1f) * 0.025f;
@@ -148,9 +204,11 @@ namespace GolfPrototype
 
             Vector3 doorCenter = GetDoorFocusCenter();
             float dist = Vector3.Distance(new Vector3(doorCenter.x, playerTransform.position.y, doorCenter.z), playerTransform.position);
+            bool driving = fpsController != null && fpsController.IsDriving;
+            IsPlayerInRange = dist <= interactDistance && !driving;
 
-            // Smoothly turn toward approaching player (only for animated NPCs)
-            if (animateIdle)
+            // Smoothly turn toward approaching player
+            if (animateIdle || facePlayer)
             {
                 if (dist <= lookAtDistance)
                 {
@@ -168,39 +226,108 @@ namespace GolfPrototype
                 }
             }
 
-            bool shopOpen = GolfShopUI.Instance != null && GolfShopUI.Instance.IsOpen;
+            var shop = GolfShopUI.Instance;
+            bool shopOpen = shop != null && shop.IsOpen;
+
+            // Greeting / farewell (whichever way the shop was opened while standing here)
+            if (shopOpen != wasShopOpen)
+            {
+                wasShopOpen = shopOpen;
+                string line = shopOpen ? greetingLine : farewellLine;
+                if (shop != null && IsPlayerInRange && !string.IsNullOrEmpty(line))
+                {
+                    shop.ShowToast($"{npcName}: {line}");
+                }
+            }
+
             bool nowLookingAtDoor = !shopOpen && dist <= interactDistance && IsPlayerLookingAtDoor();
             if (nowLookingAtDoor != isPlayerNear)
             {
                 isPlayerNear = nowLookingAtDoor;
-                if (GolfShopUI.Instance != null)
+                if (shop != null)
                 {
-                    GolfShopUI.Instance.SetInteractPrompt(isPlayerNear, $"[F] {npcName} — Mağazayı Aç");
+                    string prompt = showNameTag
+                        ? $"[F] {npcName} ile Konuş — Alışveriş"
+                        : $"[F] {npcName} — Mağazayı Aç";
+                    shop.SetInteractPrompt(isPlayerNear, prompt);
                 }
             }
 
             var kb = Keyboard.current;
-            if (kb == null || GolfShopUI.Instance == null) return;
+            if (kb == null || shop == null) return;
 
             if (isPlayerNear && kb.fKey.wasPressedThisFrame)
             {
-                GolfShopUI.Instance.SetShopOpen(true);
+                shop.SetShopOpen(true);
                 openedByDoor = true;
             }
             else if (shopOpen && (kb.escapeKey.wasPressedThisFrame || (openedByDoor && kb.fKey.wasPressedThisFrame)))
             {
-                GolfShopUI.Instance.SetShopOpen(false);
+                shop.SetShopOpen(false);
                 openedByDoor = false;
             }
-            else if (openedByDoor && shopOpen && dist > interactDistance + 2.5f)
+            else if (shopOpen && dist > interactDistance + 2.5f)
             {
-                GolfShopUI.Instance.SetShopOpen(false);
+                // Walking away from the door / attendant ends shopping
+                shop.SetShopOpen(false);
                 openedByDoor = false;
             }
             else if (!shopOpen)
             {
                 openedByDoor = false;
             }
+        }
+
+        private void LateUpdate()
+        {
+            if (nameTag == null) return;
+            var cam = Camera.main;
+            if (cam == null) return;
+            Vector3 toCam = nameTag.position - cam.transform.position;
+
+            // Hide the tag when the camera is right on top of it (otherwise it fills the screen)
+            if (nameTagRenderer != null) nameTagRenderer.enabled = toCam.sqrMagnitude > 2.4f * 2.4f;
+            if (toCam.sqrMagnitude > 0.0001f)
+            {
+                nameTag.rotation = Quaternion.LookRotation(toCam.normalized, Vector3.up);
+            }
+        }
+
+        private void KeepIdlePose()
+        {
+            if (animatorParams.Count == 0) return;
+            if (animatorParams.Contains(SpeedHash)) animator.SetFloat(SpeedHash, 0f);
+            if (animatorParams.Contains(MoveXHash)) animator.SetFloat(MoveXHash, 0f);
+            if (animatorParams.Contains(MoveZHash)) animator.SetFloat(MoveZHash, 0f);
+            if (animatorParams.Contains(GroundedHash)) animator.SetBool(GroundedHash, true);
+            if (animatorParams.Contains(SwimmingHash)) animator.SetBool(SwimmingHash, false);
+        }
+
+        private void CreateNameTag()
+        {
+            var font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+            if (font == null) return;
+
+            var go = new GameObject("NameTag");
+            go.transform.SetParent(transform, false);
+            go.transform.localPosition = new Vector3(0f, nameTagHeight, 0f);
+
+            var tm = go.AddComponent<TextMesh>();
+            tm.font = font;
+            tm.text = npcName;
+            tm.fontSize = 48;
+            tm.characterSize = 0.045f;
+            tm.anchor = TextAnchor.MiddleCenter;
+            tm.alignment = TextAlignment.Center;
+            tm.color = new Color(1f, 0.86f, 0.32f);
+
+            var mr = go.GetComponent<MeshRenderer>();
+            mr.sharedMaterial = font.material;
+            mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            mr.receiveShadows = false;
+
+            nameTag = go.transform;
+            nameTagRenderer = mr;
         }
     }
 }

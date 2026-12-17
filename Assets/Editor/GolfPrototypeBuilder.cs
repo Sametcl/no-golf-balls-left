@@ -574,6 +574,12 @@ public static class GolfPrototypeBuilder
         shopMgrObj.AddComponent<GolfGameHUD>();
         shopMgrObj.AddComponent<GolfShopUI>();
 
+        // Mağazaya girilmez: kapının önünde duran görevliyle [F] ile konuşularak alışveriş yapılır.
+        if (userStoreObj != null)
+        {
+            SpawnShopAttendant(userStoreObj);
+        }
+
         var esObj = new GameObject("EventSystem");
         esObj.AddComponent<EventSystem>();
         esObj.AddComponent<InputSystemUIInputModule>();
@@ -813,32 +819,150 @@ public static class GolfPrototypeBuilder
             }
         }
 
-        Bounds finalSb = ComputeHierarchyBounds(storeInst);
-        Transform fDoorL = FindChildByNameContains(storeInst.transform, "door_front_left");
-        Transform fDoorR = FindChildByNameContains(storeInst.transform, "door_front_right");
-
-        float doorCenterX = finalSb.center.x;
-        if (fDoorL != null && fDoorR != null)
-        {
-            doorCenterX = (ComputeHierarchyBounds(fDoorL.gameObject).center.x + ComputeHierarchyBounds(fDoorR.gameObject).center.x) * 0.5f;
-        }
-
-        // Keep Shopkeeper_NPC removed (disabled) and place an invisible [E] interaction point right at the GOLF STORE front doors!
+        // Keep the old map Shopkeeper_NPC disabled: the visible shop attendant is spawned at the front doors later
+        // (see SpawnShopAttendant, called after the player animator controller has been built).
         if (shopkeeperNpc != null)
         {
             shopkeeperNpc.gameObject.SetActive(false);
         }
 
-        var doorTriggerObj = new GameObject("GolfStore_DoorInteract");
-        doorTriggerObj.transform.SetParent(storeInst.transform, true);
-        doorTriggerObj.transform.position = new Vector3(doorCenterX, groundY + 1.1f, finalSb.max.z + 0.8f);
-        doorTriggerObj.transform.rotation = Quaternion.identity;
-        var storeInteract = doorTriggerObj.AddComponent<ShopkeeperInteractable>();
-        storeInteract.npcName = "Golf Mağazası";
-        storeInteract.interactDistance = 5.5f;
-        storeInteract.animateIdle = false;
-
         return storeInst;
+    }
+
+    /// <summary>
+    /// Spawns the animated shop attendant NPC standing just outside the Golf Store front doors, facing the
+    /// courtyard. Reuses GolfCharacter_Unity.fbx + GolfPlayerAnimator (idle) with a burgundy staff uniform.
+    /// Must run AFTER ConfigureAndBuildPlayerCharacter, which recreates the animator controller asset.
+    /// </summary>
+    private static void SpawnShopAttendant(GameObject storeInst)
+    {
+        Bounds sb = ComputeHierarchyBounds(storeInst);
+        Transform fDoorL = FindChildByNameContains(storeInst.transform, "door_front_left");
+        Transform fDoorR = FindChildByNameContains(storeInst.transform, "door_front_right");
+
+        float doorX = sb.center.x;
+        float doorFrontZ = sb.max.z;
+        float doorBottomY = sb.min.y;
+        if (fDoorL != null && fDoorR != null)
+        {
+            Bounds bl = ComputeHierarchyBounds(fDoorL.gameObject);
+            Bounds br = ComputeHierarchyBounds(fDoorR.gameObject);
+            doorX = (bl.center.x + br.center.x) * 0.5f;
+            doorFrontZ = Mathf.Max(bl.max.z, br.max.z);
+            doorBottomY = Mathf.Min(bl.min.y, br.min.y);
+        }
+
+        // Stand ~1.1m in front of the doors; probe the porch floor from just above door bottom (below the porch roof).
+        Vector3 standPos = new Vector3(doorX, doorBottomY, doorFrontZ + 1.1f);
+        Physics.SyncTransforms();
+        Vector3 probe = new Vector3(standPos.x, doorBottomY + 1.6f, standPos.z);
+        if (Physics.Raycast(probe, Vector3.down, out RaycastHit hit, 6f, ~(1 << 4), QueryTriggerInteraction.Ignore))
+        {
+            standPos.y = hit.point.y;
+        }
+
+        var root = new GameObject("ShopAttendant_NPC");
+        root.transform.position = standPos;
+        root.transform.rotation = Quaternion.identity; // Faces +Z: out of the store toward the courtyard
+
+        var blocker = root.AddComponent<CapsuleCollider>();
+        blocker.center = new Vector3(0f, 0.9f, 0f);
+        blocker.height = 1.8f;
+        blocker.radius = 0.32f;
+
+        var charPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(UserCharFbxPath);
+        if (charPrefab != null)
+        {
+            var visual = (GameObject)PrefabUtility.InstantiatePrefab(charPrefab);
+            visual.name = "AttendantVisual";
+            visual.transform.SetParent(root.transform, false);
+            visual.transform.localPosition = new Vector3(0f, -0.02f, 0f);
+            visual.transform.localRotation = Quaternion.identity;
+            visual.transform.localScale = Vector3.one * 1.05f;
+
+            foreach (var col in visual.GetComponentsInChildren<Collider>(true))
+            {
+                Object.DestroyImmediate(col);
+            }
+
+            var anim = visual.GetComponent<Animator>();
+            if (anim == null) anim = visual.AddComponent<Animator>();
+            var avatar = AssetDatabase.LoadAssetAtPath<Avatar>(UserCharFbxPath);
+            if (avatar != null) anim.avatar = avatar;
+            anim.runtimeAnimatorController = AssetDatabase.LoadAssetAtPath<RuntimeAnimatorController>(PlayerAnimatorPath);
+            anim.applyRootMotion = false;
+            anim.cullingMode = AnimatorCullingMode.CullUpdateTransforms;
+
+            ApplyAttendantUniform(visual);
+        }
+        else
+        {
+            Debug.LogWarning($"GolfCharacter_Unity.fbx bulunamadı ({UserCharFbxPath}); görevli kapsül olarak oluşturuldu.");
+            var body = GameObject.CreatePrimitive(PrimitiveType.Capsule);
+            body.name = "AttendantCapsule";
+            Object.DestroyImmediate(body.GetComponent<Collider>());
+            body.transform.SetParent(root.transform, false);
+            body.transform.localPosition = new Vector3(0f, 0.9f, 0f);
+            body.transform.localScale = new Vector3(0.65f, 0.9f, 0.65f);
+            body.GetComponent<Renderer>().sharedMaterial = GetOrCreateSimpleMat("ShopAttendantCapsuleMat", new Color(0.55f, 0.12f, 0.16f));
+        }
+
+        var npc = root.AddComponent<ShopkeeperInteractable>();
+        npc.npcName = "Mağaza Görevlisi";
+        npc.interactDistance = 5.2f;
+        npc.animateIdle = charPrefab == null; // simple bob only for the capsule fallback
+        npc.facePlayer = true;
+        npc.showNameTag = true;
+        npc.doorSearchRoot = storeInst.transform; // looking at the doors OR the attendant opens the shop
+        npc.greetingLine = "Hoş geldin! Mağaza içeriye kapalı, ne lazımsa buradan veriyorum.";
+        npc.farewellLine = "Yine bekleriz, iyi oyunlar!";
+    }
+
+    /// <summary>
+    /// Gives the attendant a staff uniform so it is clearly not the player: the white clothing slot
+    /// (Char_White: shirt, cap, shoes) becomes burgundy and the green shorts (Char_Green) dark navy.
+    /// Tints saved material copies, never the shared player materials.
+    /// </summary>
+    private static void ApplyAttendantUniform(GameObject visual)
+    {
+        EnsureFolder("Assets/Materials", "ShopAttendant");
+        Color burgundy = new Color(0.58f, 0.12f, 0.17f, 1f);
+        Color darkNavy = new Color(0.14f, 0.17f, 0.26f, 1f);
+
+        foreach (var r in visual.GetComponentsInChildren<Renderer>(true))
+        {
+            var mats = r.sharedMaterials;
+            bool changed = false;
+            for (int i = 0; i < mats.Length; i++)
+            {
+                if (mats[i] == null) continue;
+                string mn = mats[i].name;
+                Color uniform;
+                if (mn.Contains("Char_White")) uniform = burgundy;
+                else if (mn.Contains("Char_Green") || mn.Contains("Char_Golf_Green")) uniform = darkNavy;
+                else continue;
+
+                string path = $"Assets/Materials/ShopAttendant/Attendant_{mn}.mat";
+                var copy = AssetDatabase.LoadAssetAtPath<Material>(path);
+                if (copy == null)
+                {
+                    copy = new Material(mats[i]) { name = $"Attendant_{mn}" };
+                    AssetDatabase.CreateAsset(copy, path);
+                }
+                else
+                {
+                    copy.CopyPropertiesFromMaterial(mats[i]);
+                }
+                if (copy.HasProperty("_BaseColor")) copy.SetColor("_BaseColor", uniform);
+                else copy.color = uniform;
+                EditorUtility.SetDirty(copy);
+
+                mats[i] = copy;
+                changed = true;
+            }
+            if (changed) r.sharedMaterials = mats;
+        }
+        AssetDatabase.SaveAssets();
     }
 
     private static Transform FindChildByNameContains(Transform root, string lowerSubstr)
@@ -990,6 +1114,16 @@ public static class GolfPrototypeBuilder
                 dirty = true;
             }
 
+            // Ayakların yerde kaymaması için hareket eğrileri neredeyse kayıpsız tutulur
+            if (importer.animationCompression != ModelImporterAnimationCompression.Optimal || importer.animationRotationError > 0.11f)
+            {
+                importer.animationCompression = ModelImporterAnimationCompression.Optimal;
+                importer.animationRotationError = 0.1f;
+                importer.animationPositionError = 0.1f;
+                importer.animationScaleError = 0.1f;
+                dirty = true;
+            }
+
             // Always sync from defaultClipAnimations so newly exported Blender takes are NEVER hidden by stale .meta!
             var defaultClips = importer.defaultClipAnimations;
             if (defaultClips != null && defaultClips.Length > 0)
@@ -1001,7 +1135,8 @@ public static class GolfPrototypeBuilder
                     if (dc.name.StartsWith("Key|", System.StringComparison.OrdinalIgnoreCase))
                         continue;
 
-                    dc.loopTime = true;
+                    // Sıçrama ve iniş bir kez oynar, diğer hareketler döner
+                    dc.loopTime = !dc.name.EndsWith("Jump") && !dc.name.EndsWith("Land");
                     desiredList.Add(dc);
                 }
 
@@ -1022,7 +1157,9 @@ public static class GolfPrototypeBuilder
                     {
                         if (existingClips[i].name != desiredList[i].name ||
                             existingClips[i].takeName != desiredList[i].takeName ||
-                            existingClips[i].loopTime != desiredList[i].loopTime)
+                            existingClips[i].loopTime != desiredList[i].loopTime ||
+                            existingClips[i].firstFrame != desiredList[i].firstFrame ||
+                            existingClips[i].lastFrame != desiredList[i].lastFrame)
                         {
                             clipsMismatch = true;
                             break;
@@ -1142,6 +1279,9 @@ public static class GolfPrototypeBuilder
         AnimationClip walkBackRight = GetClip("Walk_BackRight", walkClip);
         AnimationClip walkBack      = GetClip("Walk_Back", walkClip);
 
+        // Sakin yürüyüş halkası (1.7 m/sn): kalkış, duruş ve yorgunken kullanılır
+        var strollClips = new[] { "Stroll", "Stroll_FwdLeft", "Stroll_FwdRight", "Stroll_Left", "Stroll_Right", "Stroll_BackLeft", "Stroll_BackRight", "Stroll_Back" };
+
         AnimationClip runClip       = GetClip("Run", walkClip);
         AnimationClip runFwdLeft    = GetClip("Run_FwdLeft", runClip);
         AnimationClip runFwdRight   = GetClip("Run_FwdRight", runClip);
@@ -1152,6 +1292,7 @@ public static class GolfPrototypeBuilder
         AnimationClip runBack       = GetClip("Run_Back", runClip);
 
         AnimationClip jumpClip      = GetClip("Jump", runClip);
+        AnimationClip landClip      = GetClip("Land");
 
         AnimationClip swimIdle      = GetClip("Swim_Idle", idleClip);
         AnimationClip swimFwdSlow   = GetClip("Swim_Fwd_Slow", swimIdle);
@@ -1185,6 +1326,8 @@ public static class GolfPrototypeBuilder
             type = AnimatorControllerParameterType.Bool,
             defaultBool = false
         });
+        controller.AddParameter("Jumped", AnimatorControllerParameterType.Bool);
+        controller.AddParameter(new AnimatorControllerParameter { name = "LocoRate", type = AnimatorControllerParameterType.Float, defaultFloat = 1f });
 
         var sm = controller.layers[0].stateMachine;
 
@@ -1200,6 +1343,12 @@ public static class GolfPrototypeBuilder
         const float d1 = 0.7071f;
         const float d2 = 1.4142f;
         groundTree.AddChild(idleClip,      new Vector2( 0f,  0f));
+        var strollDirs = new[] { new Vector2(0f, 1f), new Vector2(-d1, d1), new Vector2(d1, d1), new Vector2(-1f, 0f), new Vector2(1f, 0f), new Vector2(-d1, -d1), new Vector2(d1, -d1), new Vector2(0f, -1f) };
+        for (int i = 0; i < strollClips.Length; i++)
+        {
+            AnimationClip stroll = GetClip(strollClips[i]);
+            if (stroll != null) groundTree.AddChild(stroll, strollDirs[i] * 0.5f);
+        }
         groundTree.AddChild(walkClip,      new Vector2( 0f,  1f));
         groundTree.AddChild(walkFwdLeft,   new Vector2(-d1,  d1));
         groundTree.AddChild(walkFwdRight,  new Vector2( d1,  d1));
@@ -1217,6 +1366,9 @@ public static class GolfPrototypeBuilder
         groundTree.AddChild(runBackRight,  new Vector2( d2, -d2));
         groundTree.AddChild(runBack,       new Vector2( 0f, -2f));
         sm.defaultState = locoState;
+        // Adım temposu gerçek hıza uyar: hız yükseltmesi alınsa da ayaklar yerde kaymaz
+        locoState.speedParameterActive = true;
+        locoState.speedParameter = "LocoRate";
 
         // 2) Swim 2D Freeform Directional BlendTree:
         //    (0,0)=Swim_Idle | Ring 1=Slow Swim (Fwd/Back/Left/Right) | Ring 2=Fast Sprint Swim (Fwd/Back/Left/Right)
@@ -1247,12 +1399,55 @@ public static class GolfPrototypeBuilder
         tLJ.duration = 0.08f;
         tLJ.AddCondition(AnimatorConditionMode.IfNot, 0f, "IsGrounded");
         tLJ.AddCondition(AnimatorConditionMode.IfNot, 0f, "IsSwimming");
+        tLJ.AddCondition(AnimatorConditionMode.If, 0f, "Jumped");
+
+        // Zıplamadan düşüyorsa (tepeden, köprüden) çömelme atlanır, doğrudan havadaki poza geçilir
+        var tFall = locoState.AddTransition(jumpState);
+        tFall.hasExitTime = false;
+        tFall.duration = 0.20f;
+        tFall.offset = 0.36f;
+        tFall.AddCondition(AnimatorConditionMode.IfNot, 0f, "IsGrounded");
+        tFall.AddCondition(AnimatorConditionMode.IfNot, 0f, "IsSwimming");
+        tFall.AddCondition(AnimatorConditionMode.IfNot, 0f, "Jumped");
 
         var tJL = jumpState.AddTransition(locoState);
         tJL.hasExitTime = false;
         tJL.duration = 0.12f;
         tJL.AddCondition(AnimatorConditionMode.If, 0f, "IsGrounded");
         tJL.AddCondition(AnimatorConditionMode.IfNot, 0f, "IsSwimming");
+
+        if (landClip != null)
+        {
+            // Durarak inince dizler yükü alır ve doğrulur; koşarak inince adım kesilmeden devam eder
+            tJL.AddCondition(AnimatorConditionMode.Greater, 0.15f, "Speed");
+            var landState = sm.AddState("Land", new Vector3(410f, 300f, 0f));
+            landState.motion = landClip;
+
+            var tJLand = jumpState.AddTransition(landState);
+            tJLand.hasExitTime = false;
+            tJLand.duration = 0.05f;
+            tJLand.interruptionSource = TransitionInterruptionSource.Destination;
+            tJLand.AddCondition(AnimatorConditionMode.If, 0f, "IsGrounded");
+            tJLand.AddCondition(AnimatorConditionMode.IfNot, 0f, "IsSwimming");
+            tJLand.AddCondition(AnimatorConditionMode.Less, 0.15f, "Speed");
+
+            var tDone = landState.AddTransition(locoState);
+            tDone.hasExitTime = true;
+            tDone.exitTime = 0.80f;
+            tDone.duration = 0.12f;
+            tDone.interruptionSource = TransitionInterruptionSource.Destination; // hemen tekrar zıplanabilsin
+
+            var tMove = landState.AddTransition(locoState);
+            tMove.hasExitTime = false;
+            tMove.duration = 0.14f;
+            tMove.interruptionSource = TransitionInterruptionSource.Destination;
+            tMove.AddCondition(AnimatorConditionMode.Greater, 0.15f, "Speed");
+
+            var tAgain = landState.AddTransition(jumpState);
+            tAgain.hasExitTime = false;
+            tAgain.duration = 0.06f;
+            tAgain.AddCondition(AnimatorConditionMode.IfNot, 0f, "IsGrounded");
+        }
 
         // Transitions: Locomotion <-> SwimLocomotion
         var tLS = locoState.AddTransition(swimState);

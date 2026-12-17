@@ -50,6 +50,11 @@ namespace GolfPrototype
         public float minPitch = -75f;
         public float maxPitch = 82f;
 
+        [Header("Inspect Camera (hold Alt)")]
+        public float inspectDistance = 2.1f;
+        public float inspectMinDistance = 0.45f;
+        public float inspectMaxDistance = 4.0f;
+
         [Header("Head Bob (FPS Only)")]
         public float bobSpeed = 9f;
         public float bobAmount = 0.04f;
@@ -60,6 +65,23 @@ namespace GolfPrototype
         private float pitch = 10f;
         private float bobTimer;
         private bool cursorLocked = true;
+
+        // Alt basılıyken karakterin çevresinde dönen inceleme kamerası
+        private bool inspecting, inspectFromFps;
+        private float inspectBlend, inspectYaw, inspectPitch, inspectDist, inspectDistSmooth, inspectSafeDist, inspectLift;
+        private float pitchBeforeInspect;
+        private Vector3 inspectHands;
+        private Transform inspectHandL, inspectHandR;
+        private Ray aimRay;
+        private GUIStyle inspectHudStyle;
+
+        /// <summary>Alt ile karakter incelenirken true (tekerlek yakınlaştırır, nişangâh gizlenir).</summary>
+        public bool IsInspecting => inspecting;
+
+        /// <summary>Oyuncunun nişan ışını. İnceleme kamerası dönse de karakterin gerçek bakış yönünü verir.</summary>
+        public Ray AimRay => inspectBlend > 0f || playerCamera == null
+            ? aimRay
+            : playerCamera.ViewportPointToRay(new Vector3(0.5f, 0.5f, 0f));
         private float currentTpsDistance = 0f;
         private float smoothedSafeDist = 4.4f;
         private float smoothedPivotY = 0f;
@@ -76,6 +98,11 @@ namespace GolfPrototype
         private float animMoveZParam = 0f;
         private bool hasDirectionalAnimator = false;
         private bool hasSwimAnimator = false;
+        private bool hasLocoRateParam = false;
+        private float animLocoRate = 1f;
+        // Adımların hazırlandığı gerçek hızlar (m/sn): sakin yürüyüş, hafif koşu, koşu
+        private const float StrollPace = 1.7f, JogPace = 3.2f, RunPace = 6.0f;
+        private bool hasJumpedParam = false; // çömelip sıçrama ile yerden düşmeyi ayırır
         private bool animatorParamsChecked = false;
 
         // True Full-Body First-Person (FPS) head/body visibility & adaptive camera state
@@ -141,6 +168,9 @@ namespace GolfPrototype
         public bool IsInWater => isInWater;
         public bool IsSprinting { get; private set; }
         public float HorizontalSpeed { get; private set; }
+        /// <summary>Ayaklar yerde mi? (yokuşta anlık temas kaybı sayılmaz)</summary>
+        public bool FeetOnGround => cc != null && !isInWater && !isJumping && !isExitingWaterJump && (cc.isGrounded || airborneTime < 0.22f);
+        public bool IsTurningInPlace => turnFootworkWeight > 0.005f;
         public float StaminaNormalized => maxStamina > 0f ? Mathf.Clamp01(currentStamina / maxStamina) : 1f;
         public bool IsExhausted => isExhausted;
 
@@ -208,6 +238,7 @@ namespace GolfPrototype
 
         public void SetDrivingMode(bool driving)
         {
+            StopInspect(true);
             isDriving = driving;
             if (cc != null) cc.enabled = !driving;
 
@@ -405,7 +436,8 @@ namespace GolfPrototype
 
             lastMouseYawDelta = 0f;
             HandleCursorAndModeToggle();
-            if (cursorLocked)
+            HandleInspectInput();
+            if (cursorLocked && !inspecting)
             {
                 HandleLook();
             }
@@ -423,6 +455,7 @@ namespace GolfPrototype
 
         private void LateUpdate()
         {
+            if (uiOpen) StopInspect(true);
             if (isDriving)
             {
                 // Character rests & catches breath naturally while riding inside the Golf Cart
@@ -476,6 +509,149 @@ namespace GolfPrototype
             }
 
             UpdateCameraPosition();
+            ApplyInspectCamera();
+        }
+
+        private void OnApplicationFocus(bool focused)
+        {
+            if (!focused) StopInspect(true); // Alt+Tab'da Alt'ın bırakıldığı görülmez
+        }
+
+        private void OnDisable() => StopInspect(true); // F5 serbest uçuşu bu bileşeni kapatır
+
+        private void HandleInspectInput()
+        {
+            var kb = Keyboard.current;
+            var mouse = Mouse.current;
+            bool held = kb != null && cursorLocked && (kb.leftAltKey.isPressed || kb.rightAltKey.isPressed);
+            if (!held)
+            {
+                StopInspect(false);
+                return;
+            }
+            if (!inspecting) StartInspect();
+            if (mouse == null) return;
+
+            Vector2 delta = mouse.delta.ReadValue() * mouseSensitivity;
+            if (mouse.rightButton.isPressed)
+            {
+                inspectLift = Mathf.Clamp(inspectLift + delta.y * 0.02f, -0.75f, 0.85f);
+            }
+            else
+            {
+                inspectYaw += delta.x * 1.6f;
+                inspectPitch = Mathf.Clamp(inspectPitch - delta.y * 1.3f, -50f, 80f);
+            }
+
+            float scroll = mouse.scroll.ReadValue().y;
+            if (Mathf.Abs(scroll) > 20f) scroll /= 120f; // bazı fareler çentik başına 120 gönderir
+            inspectDist = Mathf.Clamp(inspectDist * Mathf.Exp(-Mathf.Clamp(scroll, -1f, 1f) * 0.16f), inspectMinDistance, inspectMaxDistance);
+        }
+
+        private void StartInspect()
+        {
+            if (inspectBlend <= 0f)
+            {
+                inspectFromFps = !isThirdPerson;
+                if (inspectFromFps)
+                {
+                    pitchBeforeInspect = pitch;
+                    isThirdPerson = true;
+                    ApplyViewModeVisuals();
+                }
+                inspectPitch = 12f;
+                inspectYaw = 0f;
+                inspectLift = 0f;
+                inspectDist = inspectDistance;
+                inspectDistSmooth = inspectSafeDist = smoothedSafeDist;
+                inspectHands = Vector3.zero;
+            }
+            inspecting = true;
+        }
+
+        /// <summary>İncelemeyi hemen kapatır ve önceki bakış moduna (FPS/TPS) döner.</summary>
+        public void EndInspect() => StopInspect(true);
+
+        /// <summary>Kamerayı yerine döndürür; instant ise geçişsiz.</summary>
+        private void StopInspect(bool instant)
+        {
+            if (!inspecting && (!instant || inspectBlend <= 0f)) return;
+            if (inspecting && inspectBlend >= 1f) inspectYaw = Mathf.DeltaAngle(0f, inspectYaw); // en kısa yoldan dön
+            inspecting = false;
+            if (!instant && !inspectFromFps) return;
+
+            inspectBlend = 0f;
+            if (inspectFromFps)
+            {
+                inspectFromFps = false;
+                isThirdPerson = false;
+                pitch = pitchBeforeInspect;
+                if (cameraPivot != null) cameraPivot.localRotation = Quaternion.Euler(pitch, 0f, 0f);
+                ApplyViewModeVisuals();
+            }
+            else if (playerCamera != null)
+            {
+                playerCamera.nearClipPlane = isThirdPerson ? 0.12f : 0.05f;
+                UpdateCameraPosition();
+            }
+        }
+
+        private void ApplyInspectCamera()
+        {
+            if (cameraPivot == null || playerCamera == null) return;
+            Transform cam = playerCamera.transform;
+            if (!inspecting && inspectBlend <= 0f) return;
+
+            float dt = Time.deltaTime;
+            aimRay = new Ray(cam.position, cam.forward);
+            inspectBlend = Mathf.MoveTowards(inspectBlend, inspecting ? 1f : 0f, dt * 3.6f);
+            if (inspectBlend <= 0f)
+            {
+                playerCamera.nearClipPlane = 0.12f;
+                return;
+            }
+            float k = inspectBlend * inspectBlend * (3f - 2f * inspectBlend);
+            inspectDistSmooth = Mathf.Lerp(inspectDistSmooth, inspectDist, 1f - Mathf.Exp(-12f * dt));
+
+            // Odak: uzaktayken gövde, yaklaştıkça eller
+            Vector3 body = new Vector3(0f, 0.86f, 0f);
+            if (inspectHandL == null || inspectHandR == null) FindInspectHands();
+            Vector3 hands = inspectHandL != null && inspectHandR != null
+                ? transform.InverseTransformPoint((inspectHandL.position + inspectHandR.position) * 0.5f)
+                : body;
+            inspectHands = inspectHands == Vector3.zero ? hands : Vector3.Lerp(inspectHands, hands, 1f - Mathf.Exp(-9f * dt));
+            float near = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(1.7f, 0.8f, inspectDistSmooth));
+            Vector3 local = Vector3.Lerp(body, inspectHands, near);
+            local.y = Mathf.Clamp(local.y + inspectLift, 0.06f, 1.65f);
+
+            // Normal kamera da "odak + açı + uzaklık" olarak yazılır; ikisi arasında karakterin içinden geçmeden dönülür
+            Vector3 focus = Vector3.Lerp(cameraPivot.TransformPoint(new Vector3(0f, tpsCamOffset.y, 0f)), transform.TransformPoint(local), k);
+            Quaternion rot = Quaternion.Euler(Mathf.Lerp(pitch, inspectPitch, k), transform.eulerAngles.y + inspectYaw * k, 0f);
+            float dist = Mathf.Lerp(smoothedSafeDist, inspectDistSmooth, k);
+
+            int mask = ~(1 << 4);
+            int boundaryLayer = LayerMask.NameToLayer("Boundary");
+            if (boundaryLayer >= 0) mask &= ~(1 << boundaryLayer);
+            float safe = dist;
+            foreach (RaycastHit hit in Physics.SphereCastAll(focus, 0.10f, rot * Vector3.back, dist, mask, QueryTriggerInteraction.Ignore))
+            {
+                if (hit.collider == null || hit.distance <= 0f || hit.collider.transform.IsChildOf(transform)) continue;
+                safe = Mathf.Min(safe, hit.distance);
+            }
+            inspectSafeDist = safe < inspectSafeDist ? safe : Mathf.Lerp(inspectSafeDist, safe, 1f - Mathf.Exp(-10f * dt));
+
+            playerCamera.nearClipPlane = 0.04f;
+            cam.SetPositionAndRotation(focus + rot * Vector3.back * Mathf.Min(inspectSafeDist, dist), rot);
+        }
+
+        private void FindInspectHands()
+        {
+            if (characterVisual == null) return;
+            foreach (var t in characterVisual.GetComponentsInChildren<Transform>(true))
+            {
+                if (t.name == "Hand.L") inspectHandL = t;
+                else if (t.name == "Hand.R") inspectHandR = t;
+            }
         }
 
         private void HandleCursorAndModeToggle()
@@ -490,7 +666,7 @@ namespace GolfPrototype
                     SetCursorLock(false);
                 }
 
-                if (kb.vKey.wasPressedThisFrame)
+                if (kb.vKey.wasPressedThisFrame && !inspecting && inspectBlend <= 0f)
                 {
                     isThirdPerson = !isThirdPerson;
                     ApplyViewModeVisuals();
@@ -907,7 +1083,8 @@ namespace GolfPrototype
                 // AND jumping out of water NEVER flashes into land Walk/Idle while airborne!
                 float targetAnimSpeed = hasMoveInput ? (sprint ? 1.0f : 0.5f) : 0f;
                 bool animGrounded = !isJumping && !isExitingWaterJump && (cc.isGrounded || airborneTime < 0.22f);
-                UpdateCharacterAnimation(localMoveInput.x * speedTier, localMoveInput.y * speedTier, targetAnimSpeed, animGrounded, false);
+                float landTier = hasLocoRateParam ? GaitTier(HorizontalSpeed) : speedTier;
+                UpdateCharacterAnimation(localMoveInput.x * landTier, localMoveInput.y * landTier, targetAnimSpeed, animGrounded, false);
             }
 
             // Subtle walking head-bob only in FPS on land
@@ -1233,7 +1410,7 @@ namespace GolfPrototype
                     characterAnimator.SetBool("IsGrounded", !intoJump);
                     if (intoJump)
                     {
-                        characterAnimator.CrossFadeInFixedTime("Jump", 0.08f, 0);
+                        characterAnimator.CrossFadeInFixedTime("Jump", 0.08f, 0, 0.1f); // suda çömelme yok, doğrudan sıçrayış
                     }
                 }
                 else
@@ -1482,11 +1659,24 @@ namespace GolfPrototype
             animatorParamsChecked = true;
             hasDirectionalAnimator = false;
             hasSwimAnimator = false;
+            hasJumpedParam = false;
+            hasLocoRateParam = false;
             foreach (var p in parms)
             {
                 if (p.name == "MoveX") hasDirectionalAnimator = true;
                 else if (p.name == "IsSwimming") hasSwimAnimator = true;
+                else if (p.name == "Jumped") hasJumpedParam = true;
+                else if (p.name == "LocoRate") hasLocoRateParam = true;
             }
+        }
+
+        /// <summary>Gerçek hızı adım türüne çevirir: 0.5 sakin yürüyüş, 1 hafif koşu, 2 koşu.</summary>
+        private static float GaitTier(float v)
+        {
+            if (v < 0.05f) return 0f;
+            if (v <= StrollPace) return 0.5f;
+            if (v <= JogPace) return Mathf.Lerp(0.5f, 1f, (v - StrollPace) / (JogPace - StrollPace));
+            return Mathf.Lerp(1f, 2f, (v - JogPace) / (RunPace - JogPace));
         }
 
         private void UpdateCharacterAnimation(float targetMoveX, float targetMoveZ, float targetSpeed, bool grounded, bool swimming)
@@ -1514,6 +1704,15 @@ namespace GolfPrototype
                     characterAnimator.SetBool("IsSwimming", swimming);
                 }
                 characterAnimator.SetFloat("Speed", animSpeedParam);
+                if (hasLocoRateParam)
+                {
+                    // Geçişler dışında oran 1'dir; yalnız en yavaş ve en hızlı uçlarda tempo hıza göre değişir
+                    float v = HorizontalSpeed;
+                    float rate = swimming || v < 0.05f ? 1f : Mathf.Clamp(v < StrollPace ? v / StrollPace : v > RunPace ? v / RunPace : 1f, 0.5f, 1.8f);
+                    animLocoRate = Mathf.Lerp(animLocoRate, rate, smooth);
+                    characterAnimator.SetFloat("LocoRate", animLocoRate);
+                }
+                if (hasJumpedParam) characterAnimator.SetBool("Jumped", isJumping || isExitingWaterJump);
                 characterAnimator.SetBool("IsGrounded", grounded);
             }
         }
@@ -1654,6 +1853,26 @@ namespace GolfPrototype
                         playerCamera.transform.position = camW;
                     }
                 }
+            }
+        }
+
+        private void OnGUI()
+        {
+            if (inspecting)
+            {
+                if (inspectHudStyle == null)
+                {
+                    inspectHudStyle = new GUIStyle(GUI.skin.box)
+                    {
+                        fontSize = 14,
+                        fontStyle = FontStyle.Bold,
+                        alignment = TextAnchor.MiddleCenter,
+                        normal = { textColor = Color.white }
+                    };
+                }
+                const float iw = 700f;
+                GUI.Box(new Rect((Screen.width - iw) * 0.5f, 18f, iw, 34f),
+                    "İNCELEME  |  Fare: Döndür  |  Tekerlek: Yakınlaş  |  Sağ Tık + Fare: Yukarı / Aşağı  |  Alt'ı Bırak: Çık", inspectHudStyle);
             }
         }
     }

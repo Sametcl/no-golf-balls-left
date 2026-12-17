@@ -1,13 +1,16 @@
+using System;
 using System.Collections.Generic;
+using System.Globalization;
 using UnityEngine;
 using UnityEngine.UI;
 
 namespace GolfPrototype
 {
     /// <summary>
-    /// Konsept 2: Golf Kulübü Mağazası & Karakter Gelişim Ağacı (2-Tab Interactive Shop & Skill Tree).
-    /// - Tab 1 (ALETLER & SLOTLAR): Left interactive list + Right Isometric Turf Diorama Preview, 8-segment stat bars, Buy & Slot Assign!
-    /// - Tab 2 (KARAKTER YÜKSELTMELERİ): 3-Branch x 4-Tier Interactive Skill Tree + Right Skill Detail & Upgrade panel!
+    /// Kulüp Mağazası (Konsept A): golf çantası gibi dikişli yeşil panel.
+    /// - ALETLER & SLOTLAR: solda 6 ürün kartı + 3. slot şeridi, sağda skor kartı gibi ürün detayı.
+    /// - KARAKTER YÜKSELTMELERİ: solda 3 dal x 4 kademe yetenek ağacı, sağda yetenek detayı.
+    /// Alışveriş kuralları PlayerWallet'tadır; burası yalnızca gösterir ve tıklamaları iletir.
     /// </summary>
     public class GolfShopUI : MonoBehaviour
     {
@@ -15,129 +18,155 @@ namespace GolfPrototype
 
         public bool IsOpen { get; private set; }
 
-        private Font uiFontBold;
-        private Font uiFontRegular;
+        // --- Renkler ---
+        private static readonly Color ColPanel     = ShopArt.Hex("#173d2c");
+        private static readonly Color ColPanelDark = ShopArt.Hex("#12321f");
+        private static readonly Color ColPanelDeep = ShopArt.Hex("#0f2a1e");
+        private static readonly Color ColFelt      = ShopArt.Hex("#24543d");
+        private static readonly Color ColFeltLine  = ShopArt.Hex("#5e9476");
+        private static readonly Color ColPiping    = ShopArt.Hex("#e9d9a8");
+        private static readonly Color ColPaper     = ShopArt.Hex("#fbf4e2");
+        private static readonly Color ColPaperLine = ShopArt.Hex("#d8c99c");
+        private static readonly Color ColPaperOff  = ShopArt.Hex("#e6dcc0");
+        private static readonly Color ColGold      = ShopArt.Hex("#e2b23c");
+        private static readonly Color ColGoldText  = ShopArt.Hex("#f2c14e");
+        private static readonly Color ColCreamText = ShopArt.Hex("#fff6dc");
+        private static readonly Color ColMintText  = ShopArt.Hex("#b9d8c2");
+        private static readonly Color ColInk       = ShopArt.Hex("#1e2b22");
+        private static readonly Color ColInkSoft   = ShopArt.Hex("#3a4a3f");
+        private static readonly Color ColInkGold   = ShopArt.Hex("#6a5a2e");
+        private static readonly Color ColGreen     = ShopArt.Hex("#2b6b47");
+        private static readonly Color ColGreenDark = ShopArt.Hex("#17452c");
+        private static readonly Color ColBuy       = ShopArt.Hex("#c2461a");
+        private static readonly Color ColBuyDark   = ShopArt.Hex("#7d2a0c");
+        private static readonly Color ColOrange    = ShopArt.Hex("#e07a2e");
+        private static readonly Color ColOff       = ShopArt.Hex("#716b5c");
+        private static readonly Color ColOffDark   = ShopArt.Hex("#4a463b");
+
+        private const string IdleLine = "Mağaza Görevlisi: “Ne lazımsa buradan veriyorum, içeri girmek yok!”";
+        private const float BodyW = 1124f;
+        private const float BodyH = 566f;
+
+        private static readonly NumberFormatInfo TrNumbers = new NumberFormatInfo { NumberGroupSeparator = ".", NumberDecimalSeparator = "," };
+        private static string Num(int n) => n.ToString("N0", TrNumbers);
+
+        private Font titleFont; // başlıklar ve fiyatlar
+        private Font bodyFont;
+        private FontStyle titleStyle;
         private readonly Dictionary<string, Sprite> iconCache = new Dictionary<string, Sprite>();
-
-        // Crisp Trilinear UI sprites matching GolfGameHUD dark-slate & golden-amber theme
-        private Sprite spModalBg;
-        private Sprite spHeaderBg;
-        private Sprite spSubPanelBg;
-        private Sprite spShowcaseBg;
-        private Sprite spRowNormal;
-        private Sprite spRowSelected;
-        private Sprite spRowGold;
-        private Sprite spNodeUnlocked;
-        private Sprite spNodeSelected;
-        private Sprite spNodeLocked;
-        private Sprite spNodeMaxed;
-        private Sprite spBtnBg;
-        private Sprite spKeycapBg;
-        private Sprite spPromptBg;
-        private Sprite spStatBlock;
-        private Sprite spRadialGlow;
-
-        // Global prompts & notifications
-        private GameObject interactPromptRoot;
-        private Text interactPromptText;
-        private GameObject toastRoot;
-        private Text toastText;
-        private float toastTimer;
-
-        // Shop Modal root & header
-        private GameObject modalDimmer;
-        private GameObject shopPanel;
-        private Text shopCoinsText;
-
-        // Tabs
-        private GameObject tabToolsRoot;
-        private GameObject tabUpgradesRoot;
-        private Image tabToolsBtnBg;
-        private Image tabUpgradesBtnBg;
-        private Text tabToolsBtnText;
-        private Text tabUpgradesBtnText;
-        private Image tabToolsBtnIcon;
-        private Image tabUpgradesBtnIcon;
-        private ShopCategory activeTab = ShopCategory.ToolsAndSlots;
 
         private FPSController fpsController;
 
-        // --- TAB 1: WORKSHOP & DETAIL STORE ---
-        private enum WorkshopEntryKind { ShopItem, StarterTool }
+        // --- Ekran yazıları ---
+        private RectTransform interactPrompt;
+        private Text interactPromptText;
+        private RectTransform toast;
+        private Text toastText;
+        private float toastTimer;
 
-        private class WorkshopRowUI
+        // --- Pencere ---
+        private GameObject modalDimmer;
+        private GameObject shopPanel;
+        private Text attendantLine;
+        private Image coinPillRing;
+        private Image coinPillFill;
+        private Image coinPillIcon;
+        private Text coinPillText;
+        private Text coinPillUnit;
+        private Text capacityText;
+        private TabUI toolsTab;
+        private TabUI upgradesTab;
+        private GameObject toolsRoot;
+        private GameObject upgradesRoot;
+        private ShopCategory activeTab = ShopCategory.ToolsAndSlots;
+
+        private class TabUI
         {
-            public WorkshopEntryKind Kind;
-            public ShopItemId ShopId;
-            public ToolId ToolId;
-            public Image RowBg;
-            public Image IconImg;
-            public Text TitleText;
-            public Text SubText;
-            public Button ActionPillBtn;
-            public Image ActionPillBg;
-            public Text ActionPillText;
+            public Image Bg;
+            public Image Icon;
+            public Text Label;
+            public float X;
+            public float Width;
         }
 
-        private readonly List<WorkshopRowUI> workshopRows = new List<WorkshopRowUI>();
-        private int selectedWorkshopIndex = 2; // Defaults to Su Kepçesi (exact match to Konsept 2 showcase!)
+        /// <summary>Altında koyu kenarı olan, kabartma gibi duran düğme: yazı + isteğe bağlı fiyat.</summary>
+        private class SlabButton
+        {
+            public Button Button;
+            public Image Face;
+            public Image Edge;
+            public Text Label;
+            public Image Divider;
+            public Image Coin;
+            public Text Price;
 
-        // Tab 1 Right Detail Panel refs
-        private Image detailPreviewIcon;
-        private RectTransform detailPreviewIconRt;
-        private Vector2 detailPreviewBasePos;
-        private Text detailTitleText;
-        private Text detailDescText;
-        private readonly Text[] statLabelTexts = new Text[4];
-        private readonly Image[,] statBlocks = new Image[4, 8];
-        private Button detailBuyBtn;
-        private Image detailBuyBtnBg;
-        private Text detailBuyBtnText;
-        private GameObject detailSlotRow;
-        private readonly Button[] detailSlotBtns = new Button[PlayerWallet.MaxSlots];
-        private readonly Image[] detailSlotBgs = new Image[PlayerWallet.MaxSlots];
-        private readonly Text[] detailSlotLbls = new Text[PlayerWallet.MaxSlots];
-        private GameObject detailOwnedBadge;
-        private Text detailOwnedBadgeText;
+            public void Show(bool visible)
+            {
+                Button.gameObject.SetActive(visible);
+                Edge.gameObject.SetActive(visible);
+            }
+        }
 
-        // --- TAB 2: CHARACTER SKILL TREE ---
+        // --- Aletler sekmesi ---
+        private class ProductUI
+        {
+            public ShopItemId? ShopId;   // satın alınıyorsa
+            public ToolId Tool;          // elde tutulan aletse
+            public Image Border;
+            public Image Fill;
+            public Image Edge;
+            public GameObject Ribbon;
+            public GameObject OwnedBadge;
+            public Text OwnedText;
+            public Image Coin;
+            public Text Price;
+        }
+
+        private readonly List<ProductUI> products = new List<ProductUI>(); // son eleman 3. slot şeridi
+        private int selectedProduct = 2; // Su Kepçesi
+
+        private SlabButton unlockButton;
+        private GameObject unlockedBadge;
+        private StitchBorder lockStripStitch;
+        private Image lockStripIcon;
+
+        private Image detailIcon;
+        private RectTransform detailIconRt;
+        private Vector2 detailIconPos;
+        private Text detailTag;
+        private Text detailTitle;
+        private Text detailSub;
+        private Text detailDesc;
+        private readonly Text[] statLabels = new Text[4];
+        private readonly Text[] statValues = new Text[4];
+        private readonly Image[,] statBars = new Image[4, 8];
+        private SlabButton buyButton;
+        private readonly SlabButton[] slotButtons = new SlabButton[PlayerWallet.MaxSlots];
+
+        // --- Yükseltmeler sekmesi ---
         private class SkillNodeUI
         {
             public SkillDef Def;
-            public Image FrameBg;
-            public Image IconImg;
-            public Image LockOverlay;
-            public Text NameText;
-            public Text StatusText;
-            public Image ConnectorIn;
+            public Image Border;
+            public Image Fill;
+            public Image Icon;
+            public Image Lock;
+            public Text Name;
+            public Text Status;
+            public Image Connector;
         }
 
         private readonly List<SkillNodeUI> skillNodes = new List<SkillNodeUI>();
-        private SkillId selectedSkillId = SkillId.FatigueReduction; // Defaults to Yorulma Hızı Azaltma (exact match to Konsept 2!)
-        private Text rootAthleteLevelText;
-
-        // Tab 2 Right Skill Detail Panel refs
-        private Image skillDetailIcon;
-        private Text skillDetailTitle;
-        private Text skillDetailLevel;
-        private Text skillDetailCurrent;
-        private Text skillDetailNext;
-        private Text skillDetailPrereq;
-        private Button skillUpgradeBtn;
-        private Image skillUpgradeBtnBg;
-        private Text skillUpgradeBtnText;
-
-        // Palette constants harmonized with GolfGameHUD
-        private static readonly Color ColGold         = new Color(0.96f, 0.72f, 0.14f, 1.00f);
-        private static readonly Color ColGoldBright   = new Color(1.00f, 0.86f, 0.34f, 1.00f);
-        private static readonly Color ColGreenBtn     = new Color(0.18f, 0.64f, 0.36f, 1.00f);
-        private static readonly Color ColGreenBright  = new Color(0.36f, 0.88f, 0.52f, 1.00f);
-        private static readonly Color ColSlateTab     = new Color(0.16f, 0.21f, 0.29f, 1.00f);
-        private static readonly Color ColSlateMuted   = new Color(0.62f, 0.70f, 0.80f, 1.00f);
-        private static readonly Color ColDarkInk      = new Color(0.08f, 0.11f, 0.16f, 1.00f);
-        private static readonly Color ColStatEmpty    = new Color(0.17f, 0.22f, 0.31f, 0.95f);
-        private static readonly Color ColLineLocked   = new Color(0.26f, 0.32f, 0.42f, 0.75f);
-        private static readonly Color ColLineActive   = new Color(0.92f, 0.68f, 0.16f, 0.95f);
+        private SkillId selectedSkill = SkillId.FatigueReduction;
+        private Text athleteLevel;
+        private Image skillIcon;
+        private Text skillTitle;
+        private Text skillLevel;
+        private readonly Image[] skillPips = new Image[5];
+        private Text skillCurrent;
+        private Text skillNext;
+        private Text skillPrereq;
+        private SlabButton upgradeButton;
 
         private void Awake()
         {
@@ -147,75 +176,27 @@ namespace GolfPrototype
                 return;
             }
             Instance = this;
-
             InitFonts();
-            BuildProceduralSprites();
-        }
-
-        private void BuildProceduralSprites()
-        {
-            spModalBg      = GolfGameHUD.CreateRoundedRectSprite(80, 18, 2.5f, new Color(0.09f, 0.12f, 0.17f, 0.97f), new Color(0.46f, 0.56f, 0.70f, 0.48f));
-            spHeaderBg     = GolfGameHUD.CreateRoundedRectSprite(64, 14, 0f,   new Color(0.11f, 0.15f, 0.22f, 1.00f), Color.clear);
-            spSubPanelBg   = GolfGameHUD.CreateRoundedRectSprite(64, 14, 1.5f, new Color(0.10f, 0.14f, 0.20f, 0.96f), new Color(0.34f, 0.43f, 0.56f, 0.40f));
-            spShowcaseBg   = GolfGameHUD.CreateRoundedRectSprite(64, 12, 1.5f, new Color(0.13f, 0.17f, 0.25f, 0.98f), new Color(0.38f, 0.48f, 0.62f, 0.35f));
-
-            spRowNormal    = GolfGameHUD.CreateRoundedRectSprite(64, 12, 1.5f, new Color(0.13f, 0.17f, 0.24f, 0.96f), new Color(0.36f, 0.44f, 0.56f, 0.35f));
-            spRowSelected  = GolfGameHUD.CreateRoundedRectSprite(64, 12, 2.5f, new Color(0.22f, 0.19f, 0.11f, 0.98f), new Color(0.96f, 0.76f, 0.18f, 0.96f));
-            spRowGold      = GolfGameHUD.CreateRoundedRectSprite(64, 12, 2.0f, new Color(0.17f, 0.15f, 0.11f, 0.96f), new Color(0.86f, 0.66f, 0.18f, 0.68f));
-
-            spNodeUnlocked = GolfGameHUD.CreateRoundedRectSprite(64, 12, 2.2f, new Color(0.17f, 0.17f, 0.15f, 0.98f), new Color(0.88f, 0.68f, 0.18f, 0.85f));
-            spNodeSelected = GolfGameHUD.CreateRoundedRectSprite(64, 12, 3.2f, new Color(0.28f, 0.22f, 0.10f, 1.00f), new Color(1.00f, 0.84f, 0.24f, 1.00f));
-            spNodeLocked   = GolfGameHUD.CreateRoundedRectSprite(64, 12, 1.8f, new Color(0.12f, 0.15f, 0.21f, 0.94f), new Color(0.32f, 0.38f, 0.48f, 0.55f));
-            spNodeMaxed    = GolfGameHUD.CreateRoundedRectSprite(64, 12, 2.5f, new Color(0.14f, 0.22f, 0.16f, 0.98f), new Color(0.36f, 0.88f, 0.50f, 0.95f));
-
-            spBtnBg        = GolfGameHUD.CreateRoundedRectSprite(48, 10, 0f,   Color.white, Color.clear);
-            spKeycapBg     = GolfGameHUD.CreateRoundedRectSprite(40, 7,  1.5f, new Color(0.15f, 0.19f, 0.26f, 0.96f), new Color(0.54f, 0.62f, 0.74f, 0.58f));
-            spPromptBg     = GolfGameHUD.CreateRoundedRectSprite(64, 14, 2f,   new Color(0.08f, 0.13f, 0.14f, 0.92f), new Color(0.96f, 0.80f, 0.22f, 0.65f));
-            spStatBlock    = GolfGameHUD.CreateRoundedRectSprite(24, 4,  0f,   Color.white, Color.clear);
-            spRadialGlow   = CreateRadialGlowSprite(96);
-        }
-
-        private static Sprite CreateRadialGlowSprite(int size)
-        {
-            var tex = new Texture2D(size, size, TextureFormat.RGBA32, true)
-            {
-                filterMode = FilterMode.Trilinear,
-                wrapMode = TextureWrapMode.Clamp
-            };
-            Color[] px = new Color[size * size];
-            float half = size * 0.5f;
-            for (int y = 0; y < size; y++)
-            {
-                for (int x = 0; x < size; x++)
-                {
-                    float dx = (x + 0.5f - half) / half;
-                    float dy = (y + 0.5f - half) / half;
-                    float r = Mathf.Sqrt(dx * dx + dy * dy);
-                    float a = Mathf.Clamp01(1f - r);
-                    a = a * a * 0.34f;
-                    px[y * size + x] = new Color(1f, 0.82f, 0.28f, a);
-                }
-            }
-            tex.SetPixels(px);
-            tex.Apply(true, false);
-            return Sprite.Create(tex, new Rect(0, 0, size, size), new Vector2(0.5f, 0.5f), 100f);
         }
 
         private void InitFonts()
         {
-            try
+            var installed = new HashSet<string>(Font.GetOSInstalledFontNames());
+            titleFont = PickFont("UI/Fonts/LilitaOne-Regular", installed, "Arial Rounded MT Bold", "Segoe UI Black", "Arial Black");
+            titleStyle = titleFont.name.StartsWith("Lilita") ? FontStyle.Normal : FontStyle.Bold; // yedek yazı tipi ince kalıyor
+            bodyFont = PickFont("UI/Fonts/Nunito-ExtraBold", installed, "Avenir Next", "Segoe UI", "Arial");
+        }
+
+        /// <summary>Önce projedeki yazı tipi, yoksa bilgisayarda kurulu olanlardan ilki.</summary>
+        private static Font PickFont(string resource, HashSet<string> installed, params string[] names)
+        {
+            var font = Resources.Load<Font>(resource);
+            if (font != null) return font;
+            foreach (string n in names)
             {
-                uiFontBold = Font.CreateDynamicFontFromOSFont(new[] { "Segoe UI Bold", "Segoe UI Semibold", "Arial Bold" }, 24);
-                uiFontRegular = Font.CreateDynamicFontFromOSFont(new[] { "Segoe UI Semibold", "Segoe UI", "Arial" }, 18);
+                if (installed.Contains(n)) return Font.CreateDynamicFontFromOSFont(n, 24);
             }
-            catch
-            {
-                uiFontBold = null;
-                uiFontRegular = null;
-            }
-            var fallback = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
-            if (uiFontBold == null) uiFontBold = fallback;
-            if (uiFontRegular == null) uiFontRegular = fallback;
+            return Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
         }
 
         private Sprite LoadIcon(string path)
@@ -269,28 +250,31 @@ namespace GolfPrototype
             if (toastTimer > 0f)
             {
                 toastTimer -= Time.deltaTime;
-                if (toastTimer <= 0f && toastRoot != null)
-                {
-                    toastRoot.SetActive(false);
-                }
+                if (toastTimer <= 0f) ClearMessage();
             }
 
-            // Gentle floating levitation on the Diorama Showcase tool icon while Tab 1 is open!
-            if (IsOpen && activeTab == ShopCategory.ToolsAndSlots && detailPreviewIconRt != null)
+            // Seçili ürün manzaranın önünde hafifçe süzülür
+            if (IsOpen && activeTab == ShopCategory.ToolsAndSlots && detailIconRt != null)
             {
-                float bob = Mathf.Sin(Time.unscaledTime * 2.5f) * 5.0f;
-                detailPreviewIconRt.anchoredPosition = detailPreviewBasePos + new Vector2(0f, bob);
+                detailIconRt.anchoredPosition = detailIconPos + new Vector2(0f, Mathf.Sin(Time.unscaledTime * 2.5f) * 4f);
             }
         }
 
+        // =====================================================================
+        // DIŞARIYA AÇIK KISIM
+        // =====================================================================
         public void SetInteractPrompt(bool visible, string message)
         {
-            if (interactPromptRoot == null) return;
-            interactPromptRoot.SetActive(visible && !IsOpen);
-            if (interactPromptText != null && !string.IsNullOrEmpty(message))
-            {
-                interactPromptText.text = message;
-            }
+            if (interactPrompt == null) return;
+            interactPrompt.gameObject.SetActive(visible && !IsOpen);
+            if (string.IsNullOrEmpty(message)) return;
+
+            // "[F] Görevliyle konuş" → tuş altın renkli
+            int end = message.StartsWith("[") ? message.IndexOf(']') : -1;
+            interactPromptText.text = end > 0
+                ? $"<color=#F2C14E>{message.Substring(0, end + 1)}</color>{message.Substring(end + 1)}"
+                : message;
+            interactPrompt.sizeDelta = new Vector2(interactPromptText.preferredWidth + 64f, 54f);
         }
 
         public void ToggleShop() => SetShopOpen(!IsOpen);
@@ -298,11 +282,21 @@ namespace GolfPrototype
         public void SetShopOpen(bool open)
         {
             if (IsOpen == open) return;
+
+            // Mağazaya girilmez: alışveriş yalnızca kapıdaki görevliyle konuşarak yapılır
+            // ([M] / HUD butonu da sadece görevlinin yanındayken çalışır).
+            if (open && !ShopkeeperInteractable.IsPlayerInRange && FindFirstObjectByType<ShopkeeperInteractable>() != null)
+            {
+                ShowToast("Alışveriş için mağaza kapısındaki görevliyle konuş!");
+                return;
+            }
+
             IsOpen = open;
+            ClearMessage();
 
             if (modalDimmer != null) modalDimmer.SetActive(IsOpen);
             if (shopPanel != null) shopPanel.SetActive(IsOpen);
-            if (interactPromptRoot != null && IsOpen) interactPromptRoot.SetActive(false);
+            if (interactPrompt != null && IsOpen) interactPrompt.gameObject.SetActive(false);
 
             if (IsOpen && GolfGameHUD.Instance != null && GolfGameHUD.Instance.IsQuestsOpen)
             {
@@ -319,26 +313,35 @@ namespace GolfPrototype
             RefreshUI();
         }
 
-        private void SwitchTab(ShopCategory tab)
+        /// <summary>Mağaza açıkken mesaj başlığın altındaki satırda, kapalıyken ekranın üstünde çıkar.</summary>
+        public void ShowToast(string msg)
         {
-            activeTab = tab;
-            if (tabToolsRoot != null) tabToolsRoot.SetActive(tab == ShopCategory.ToolsAndSlots);
-            if (tabUpgradesRoot != null) tabUpgradesRoot.SetActive(tab == ShopCategory.Upgrades);
+            if (toast == null) return;
+            toastTimer = 3.4f;
+            if (IsOpen)
+            {
+                attendantLine.text = msg;
+                attendantLine.color = ColGoldText;
+                return;
+            }
+            toastText.text = msg;
+            toast.sizeDelta = new Vector2(Mathf.Min(toastText.preferredWidth + 64f, 1100f), 50f);
+            toast.gameObject.SetActive(true);
+        }
 
-            bool isTools = tab == ShopCategory.ToolsAndSlots;
-            if (tabToolsBtnBg != null)   tabToolsBtnBg.color   = isTools ? ColGold : ColSlateTab;
-            if (tabToolsBtnText != null) tabToolsBtnText.color = isTools ? ColDarkInk : Color.white;
-            if (tabToolsBtnIcon != null) tabToolsBtnIcon.color = isTools ? ColDarkInk : ColSlateMuted;
-
-            if (tabUpgradesBtnBg != null)   tabUpgradesBtnBg.color   = !isTools ? ColGold : ColSlateTab;
-            if (tabUpgradesBtnText != null) tabUpgradesBtnText.color = !isTools ? ColDarkInk : Color.white;
-            if (tabUpgradesBtnIcon != null) tabUpgradesBtnIcon.color = !isTools ? ColDarkInk : ColSlateMuted;
-
-            RefreshUI();
+        private void ClearMessage()
+        {
+            toastTimer = 0f;
+            if (toast != null) toast.gameObject.SetActive(false);
+            if (attendantLine != null)
+            {
+                attendantLine.text = IdleLine;
+                attendantLine.color = ColMintText;
+            }
         }
 
         // =====================================================================
-        // MASTER UI CONSTRUCTION
+        // PENCERE
         // =====================================================================
         private void BuildUI()
         {
@@ -353,1076 +356,865 @@ namespace GolfPrototype
             scaler.matchWidthOrHeight = 0.5f;
             canvasObj.AddComponent<GraphicRaycaster>();
 
-            // 1. Bottom-Center Interaction Prompt (cleanly ABOVE compact hotbar)
-            interactPromptRoot = CreateSlicedPanel(canvasObj.transform, "InteractPrompt", spPromptBg,
-                new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0.5f, 0),
-                new Vector2(0, 152), new Vector2(540, 52));
-            interactPromptText = CreateText(interactPromptRoot.transform, "PromptText", "[F] Golf Mağazası — Mağazayı Aç", 20, true, TextAnchor.MiddleCenter, Color.white);
-            Stretch(interactPromptText.rectTransform, new Vector2(14, 0), new Vector2(-14, 0));
-            interactPromptRoot.SetActive(false);
+            interactPrompt = CreateBanner(canvasObj.transform, "InteractPrompt", new Vector2(0.5f, 0f), new Vector2(0f, 152f), 54f, 20, Color.white, out interactPromptText);
+            toast = CreateBanner(canvasObj.transform, "ToastBanner", new Vector2(0.5f, 1f), new Vector2(0f, -108f), 50f, 18, ColCreamText, out toastText);
 
-            // 2. Top Toast Notification Banner
-            toastRoot = CreateSlicedPanel(canvasObj.transform, "ToastBanner", spPromptBg,
-                new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0.5f, 1),
-                new Vector2(0, -108), new Vector2(720, 48));
-            toastText = CreateText(toastRoot.transform, "ToastText", "", 18, true, TextAnchor.MiddleCenter, new Color(1f, 0.94f, 0.62f));
-            Stretch(toastText.rectTransform, new Vector2(16, 0), new Vector2(-16, 0));
-            toastRoot.SetActive(false);
-
-            // 3. Soft Full-Screen Backdrop Dimmer when Shop is open (clicking outside closes shop!)
+            // Arka plan karartması; pencerenin dışına tıklamak mağazayı kapatır
             modalDimmer = new GameObject("ShopBackdropDimmer");
             modalDimmer.transform.SetParent(canvasObj.transform, false);
-            var dimImg = modalDimmer.AddComponent<Image>();
-            dimImg.color = new Color(0.03f, 0.05f, 0.08f, 0.52f);
-            Stretch(dimImg.rectTransform, Vector2.zero, Vector2.zero);
+            var dim = modalDimmer.AddComponent<Image>();
+            dim.color = new Color(0.03f, 0.07f, 0.055f, 0.62f);
+            Stretch(dim.rectTransform, 0f);
             var dimBtn = modalDimmer.AddComponent<Button>();
             dimBtn.transition = Selectable.Transition.None;
             dimBtn.onClick.AddListener(() => SetShopOpen(false));
             modalDimmer.SetActive(false);
 
-            // 4. Konsept 2 Main Modal Window (1160 x 746)
-            shopPanel = CreateSlicedPanel(canvasObj.transform, "GolfShopModal", spModalBg,
-                new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f),
-                Vector2.zero, new Vector2(1160, 746));
+            shopPanel = new GameObject("GolfShopModal");
+            shopPanel.transform.SetParent(canvasObj.transform, false);
+            var rt = shopPanel.AddComponent<RectTransform>();
+            rt.anchorMin = rt.anchorMax = rt.pivot = new Vector2(0.5f, 0.5f);
+            rt.sizeDelta = new Vector2(1200f, 820f);
 
-            BuildHeader(shopPanel.transform);
-            BuildTabsRow(shopPanel.transform);
+            var shadow = Box(shopPanel.transform, "Shadow", ShopArt.SoftShadow(), new Color(0f, 0f, 0f, 0.55f), -70f, -40f, 1340f, 960f);
+            shadow.raycastTarget = false;
+            Box(shopPanel.transform, "Rim", ShopArt.Round(36), ColPanelDeep, -8f, -8f, 1216f, 836f).raycastTarget = true;
+            Box(shopPanel.transform, "Piping", ShopArt.Round(28), ColPiping, 0f, 0f, 1200f, 820f);
+            var face = Box(shopPanel.transform, "Face", ShopArt.Round(24), ColPanel, 4f, 4f, 1192f, 812f).transform;
+            Stitches(face, 10f, 10f, 1172f, 792f, 18f, 2f, new Color(ColPiping.r, ColPiping.g, ColPiping.b, 0.28f));
 
-            // Workspace containers (1112 x 544 interior!)
-            tabToolsRoot = new GameObject("TabToolsContent");
-            tabToolsRoot.transform.SetParent(shopPanel.transform, false);
-            var ttRt = tabToolsRoot.AddComponent<RectTransform>();
-            ttRt.anchorMin = Vector2.zero; ttRt.anchorMax = Vector2.one;
-            ttRt.offsetMin = new Vector2(24, 58); ttRt.offsetMax = new Vector2(-24, -142);
+            BuildHeader(face);
+            BuildTabs(face);
 
-            tabUpgradesRoot = new GameObject("TabUpgradesContent");
-            tabUpgradesRoot.transform.SetParent(shopPanel.transform, false);
-            var tuRt = tabUpgradesRoot.AddComponent<RectTransform>();
-            tuRt.anchorMin = Vector2.zero; tuRt.anchorMax = Vector2.one;
-            tuRt.offsetMin = new Vector2(24, 58); tuRt.offsetMax = new Vector2(-24, -142);
-
-            BuildToolsWorkshopTab();
-            BuildSkillTreeTab();
-            BuildFooter(shopPanel.transform);
+            toolsRoot = Group(face, "TabToolsContent", 34f, 173f, BodyW, BodyH);
+            upgradesRoot = Group(face, "TabUpgradesContent", 34f, 173f, BodyW, BodyH);
+            BuildToolsTab(toolsRoot.transform);
+            BuildUpgradesTab(upgradesRoot.transform);
+            BuildFooter(face);
 
             SwitchTab(ShopCategory.ToolsAndSlots);
             shopPanel.SetActive(false);
         }
 
-        private void BuildHeader(Transform parent)
+        private void BuildHeader(Transform p)
         {
-            var header = CreateSlicedPanel(parent, "Header", spHeaderBg,
-                new Vector2(0, 1), new Vector2(1, 1), new Vector2(0.5f, 1),
-                new Vector2(0, -3), new Vector2(-6, 72));
+            Box(p, "EmblemRing", ShopArt.Round(31), ColGold, 34f, 22f, 62f, 62f);
+            Box(p, "EmblemFace", ShopArt.Round(27), ColPaper, 38f, 26f, 54f, 54f);
+            Picture(p, "EmblemFlag", ShopArt.Flag(), 48f, 35f, 34f, 34f);
 
-            // Subtle hairline bottom separator
-            var sep = new GameObject("HeaderSep");
-            sep.transform.SetParent(header.transform, false);
-            var sepImg = sep.AddComponent<Image>();
-            sepImg.color = new Color(0.42f, 0.52f, 0.66f, 0.25f);
-            sepImg.raycastTarget = false;
-            SetRect(sepImg.rectTransform, new Vector2(0, 0), new Vector2(1, 0), new Vector2(0.5f, 0), Vector2.zero, new Vector2(0, 1.5f));
+            var title = Label(p, "Title", "Kulüp Mağazası", 44, TextAnchor.MiddleLeft, ColCreamText, 114f, 13f, 640f, 50f, true);
+            var sh = title.gameObject.AddComponent<Shadow>();
+            sh.effectColor = ShopArt.Hex("#0b2218");
+            sh.effectDistance = new Vector2(0f, -3f);
 
-            var title = CreateText(header.transform, "Title", "GOLF KULÜBÜ MAĞAZASI", 27, true, TextAnchor.MiddleLeft, ColGoldBright);
-            Stretch(title.rectTransform, new Vector2(26, 0), new Vector2(-420, 0));
+            attendantLine = Label(p, "AttendantLine", IdleLine, 17, TextAnchor.MiddleLeft, ColMintText, 114f, 66f, 740f, 24f);
+            Fit(attendantLine, 12);
 
-            // Coin Icon + Rich Coin Readout ("1.500 Altın")
-            var coinIcon = CreateIcon(header.transform, "ShopCoinIcon", LoadIcon("UI/Icons/icon_coin"),
-                new Vector2(1, 0.5f), new Vector2(1, 0.5f), new Vector2(1, 0.5f),
-                new Vector2(-264, 0), new Vector2(36, 36));
-            coinIcon.raycastTarget = false;
+            // Genişliği altın sayısına göre ayarlanır (bkz. LayoutCoinPill)
+            coinPillRing = Box(p, "CoinPillRing", ShopArt.Round(26), ShopArt.Hex("#2f6a4c"), 0f, 27f, 100f, 52f);
+            coinPillFill = Box(p, "CoinPill", ShopArt.Round(24), ColPanelDeep, 0f, 29f, 96f, 48f);
+            coinPillIcon = Picture(p, "CoinIcon", LoadIcon("UI/Icons/icon_coin"), 0f, 33f, 40f, 40f);
+            coinPillText = Label(p, "CoinText", "0", 28, TextAnchor.MiddleLeft, Color.white, 0f, 29f, 120f, 48f, true);
+            coinPillUnit = Label(p, "CoinUnit", "ALTIN", 15, TextAnchor.MiddleLeft, ColGoldText, 0f, 30f, 70f, 48f);
 
-            shopCoinsText = CreateText(header.transform, "ShopCoins", "1.500 <color=#E2C15A><size=21>Altın</size></color>", 26, true, TextAnchor.MiddleRight, Color.white);
-            shopCoinsText.supportRichText = true;
-            SetRect(shopCoinsText.rectTransform, new Vector2(1, 0.5f), new Vector2(1, 0.5f), new Vector2(1, 0.5f), new Vector2(-84, 0), new Vector2(180, 42));
-
-            var closeBtn = CreateButton(header.transform, "CloseBtn", "X", new Color(0.78f, 0.22f, 0.22f, 1f), Color.white, 20, () => SetShopOpen(false));
-            SetRect(closeBtn.GetComponent<RectTransform>(), new Vector2(1, 0.5f), new Vector2(1, 0.5f), new Vector2(1, 0.5f), new Vector2(-20, 0), new Vector2(46, 40));
+            Box(p, "CloseRing", ShopArt.Round(26), ColPiping, 1106f, 27f, 52f, 52f);
+            var close = Box(p, "CloseBtn", ShopArt.Round(23), ColPaper, 1109f, 30f, 46f, 46f);
+            MakeButton(close, () => SetShopOpen(false));
+            var x = Picture(close.transform, "Cross", ShopArt.Cross(), 13f, 13f, 20f, 20f);
+            x.color = ColPanel;
         }
 
-        private void BuildTabsRow(Transform parent)
+        private void LayoutCoinPill()
         {
-            // Tab 1: ALET & SLOTLAR
-            var tab1 = CreateTabPill(parent, "TabTools", "ALETLER & SLOTLAR", "UI/Icons/icon_tab_gear",
-                new Vector2(24, -86), new Vector2(262, 42), () => SwitchTab(ShopCategory.ToolsAndSlots),
-                out tabToolsBtnBg, out tabToolsBtnText, out tabToolsBtnIcon);
-
-            // Tab 2: KARAKTER YÜKSELTMELERİ
-            var tab2 = CreateTabPill(parent, "TabUpgrades", "KARAKTER YÜKSELTMELERİ", "UI/Icons/icon_tab_person",
-                new Vector2(298, -86), new Vector2(314, 42), () => SwitchTab(ShopCategory.Upgrades),
-                out tabUpgradesBtnBg, out tabUpgradesBtnText, out tabUpgradesBtnIcon);
+            const float right = 1088f;
+            float textW = Mathf.Ceil(coinPillText.preferredWidth), unitW = Mathf.Ceil(coinPillUnit.preferredWidth);
+            float w = 8f + 40f + 10f + textW + 8f + unitW + 20f;
+            float x = right - w;
+            Place(coinPillRing.rectTransform, x, 27f, w, 52f);
+            Place(coinPillFill.rectTransform, x + 2f, 29f, w - 4f, 48f);
+            Place(coinPillIcon.rectTransform, x + 8f, 33f, 40f, 40f);
+            Place(coinPillText.rectTransform, x + 58f, 29f, textW + 4f, 48f);
+            Place(coinPillUnit.rectTransform, x + 66f + textW, 30f, unitW + 4f, 48f);
         }
 
-        private Button CreateTabPill(Transform parent, string name, string label, string iconPath, Vector2 pos, Vector2 size,
-            UnityEngine.Events.UnityAction onClick, out Image bg, out Text txt, out Image glyph)
+        private void BuildTabs(Transform p)
         {
-            var obj = new GameObject(name);
-            obj.transform.SetParent(parent, false);
-            bg = obj.AddComponent<Image>();
-            bg.sprite = spBtnBg;
-            bg.type = Image.Type.Sliced;
-            bg.color = ColSlateTab;
-            SetRect(bg.rectTransform, new Vector2(0, 1), new Vector2(0, 1), new Vector2(0, 1), pos, size);
+            toolsTab = CreateTab(p, "TabTools", "ALETLER & SLOTLAR", "UI/Icons/icon_tab_gear", 34f, ShopCategory.ToolsAndSlots);
+            upgradesTab = CreateTab(p, "TabUpgrades", "KARAKTER YÜKSELTMELERİ", "UI/Icons/icon_tab_person", 34f + toolsTab.Width + 10f, ShopCategory.Upgrades);
+            Box(p, "TabLine", null, ColGold, 0f, 148f, 1192f, 3f);
 
-            var btn = obj.AddComponent<Button>();
-            btn.targetGraphic = bg;
-            btn.onClick.AddListener(onClick);
-
-            glyph = CreateIcon(obj.transform, "Glyph", LoadIcon(iconPath),
-                new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(0, 0.5f),
-                new Vector2(16, 0), new Vector2(20, 20));
-
-            txt = CreateText(obj.transform, "Label", label, 16, true, TextAnchor.MiddleLeft, Color.white);
-            Stretch(txt.rectTransform, new Vector2(44, 0), new Vector2(-12, 0));
-            return btn;
+            capacityText = Label(p, "Capacity", "", 16, TextAnchor.MiddleRight, ColMintText, 858f, 104f, 300f, 36f);
         }
 
-        private void BuildFooter(Transform parent)
+        private TabUI CreateTab(Transform p, string name, string label, string icon, float x, ShopCategory tab)
         {
-            float x = 24f;
-            x = AddFooterKeycap(parent, x, "1");
-            x = AddFooterKeycap(parent, x, "2");
-            x = AddFooterKeycap(parent, x, "3");
-            x = AddFooterCaption(parent, x + 2f, "Alet Seç", 84f);
-
-            x = AddFooterKeycap(parent, x + 12f, "M");
-            x = AddFooterCaption(parent, x + 2f, "Mağaza", 76f);
-
-            x = AddFooterKeycap(parent, x + 12f, "Tab", 42f);
-            x = AddFooterCaption(parent, x + 2f, "Görevler", 82f);
-
-            x = AddFooterKeycap(parent, x + 12f, "F");
-            AddFooterCaption(parent, x + 2f, "Etkileşim", 88f);
-
-            var bonusBtn = CreateButton(parent, "BonusCoinsBtn", "+500 Test Altını",
-                new Color(0.68f, 0.50f, 0.12f, 0.92f), Color.white, 15, () => PlayerWallet.Instance?.AddBonusCoins(500));
-            SetRect(bonusBtn.GetComponent<RectTransform>(), new Vector2(1, 0), new Vector2(1, 0), new Vector2(1, 0), new Vector2(-24, 13), new Vector2(178, 34));
+            var ui = new TabUI { X = x };
+            ui.Bg = Box(p, name, ShopArt.RoundTop(14), ColFelt, x, 104f, 100f, 44f);
+            MakeButton(ui.Bg, () => SwitchTab(tab));
+            ui.Icon = Picture(ui.Bg.transform, "Glyph", LoadIcon(icon), 24f, 12f, 20f, 20f);
+            ui.Label = Label(ui.Bg.transform, "Label", label, 17, TextAnchor.MiddleLeft, Color.white, 54f, 0f, 340f, 44f);
+            ui.Width = Mathf.Ceil(ui.Label.preferredWidth) + 54f + 24f;
+            return ui;
         }
 
-        private float AddFooterKeycap(Transform parent, float x, string key, float width = 28f)
+        private static void StyleTab(TabUI t, bool active)
         {
-            var cap = CreateSlicedPanel(parent, "Key_" + key, spKeycapBg,
-                new Vector2(0, 0), new Vector2(0, 0), new Vector2(0, 0),
-                new Vector2(x, 16), new Vector2(width, 28));
-            cap.GetComponent<Image>().raycastTarget = false;
-            var t = CreateText(cap.transform, "K", key, 13, true, TextAnchor.MiddleCenter, Color.white);
-            Stretch(t.rectTransform, Vector2.zero, Vector2.zero);
-            return x + width + 5f;
+            // Seçili sekme altın renkli ve biraz daha yüksek
+            float h = active ? 50f : 44f;
+            Place(t.Bg.rectTransform, t.X, 148f - h, t.Width, h);
+            Place(t.Icon.rectTransform, 24f, h * 0.5f - 10f, 20f, 20f);
+            Place(t.Label.rectTransform, 54f, 0f, t.Width - 54f, h);
+            t.Bg.color = active ? ColGold : ColFelt;
+            t.Icon.color = t.Label.color = active ? ShopArt.Hex("#1b1405") : ShopArt.Hex("#e6f2ea");
         }
 
-        private float AddFooterCaption(Transform parent, float x, string text, float width)
+        private void SwitchTab(ShopCategory tab)
         {
-            var t = CreateText(parent, "Cap_" + text, text, 14, false, TextAnchor.MiddleLeft, ColSlateMuted);
-            SetRect(t.rectTransform, new Vector2(0, 0), new Vector2(0, 0), new Vector2(0, 0), new Vector2(x, 16), new Vector2(width, 28));
-            return x + width;
+            activeTab = tab;
+            bool tools = tab == ShopCategory.ToolsAndSlots;
+            toolsRoot.SetActive(tools);
+            upgradesRoot.SetActive(!tools);
+            StyleTab(toolsTab, tools);
+            StyleTab(upgradesTab, !tools);
+            RefreshUI();
+        }
+
+        private void BuildFooter(Transform p)
+        {
+            const float y = 760f;
+            float x = 34f;
+            x = Key(p, x, y, "1");
+            x = Key(p, x, y, "2");
+            x = Key(p, x, y, "3");
+            x = Caption(p, x, y, "Alet seç");
+
+            x = Key(p, x + 14f, y, "Tab");
+            x = Caption(p, x, y, "Görevler");
+
+            x = Key(p, x + 14f, y, "F");
+            x = Key(p, x, y, "Esc");
+            Caption(p, x, y, "Mağazayı kapat");
+
+            var bonus = Box(p, "BonusCoinsBtn", ShopArt.Round(8), ColFelt, 988f, y - 3f, 170f, 32f);
+            MakeButton(bonus, () => PlayerWallet.Instance?.AddBonusCoins(500));
+            Label(bonus.transform, "Label", "+500 test altını", 15, TextAnchor.MiddleCenter, ShopArt.Hex("#e6f2ea"), 0f, 0f, 170f, 32f);
+        }
+
+        private float Key(Transform p, float x, float y, string key)
+        {
+            float w = key.Length > 1 ? 44f : 28f;
+            Box(p, "Key_" + key, ShopArt.Round(7), ShopArt.Hex("#4b7d63"), x, y - 1f, w, 28f);
+            Box(p, "KeyFace_" + key, ShopArt.Round(5), ColPanelDeep, x + 2f, y + 1f, w - 4f, 24f);
+            Label(p, "KeyText_" + key, key, 14, TextAnchor.MiddleCenter, Color.white, x, y - 1f, w, 28f);
+            return x + w + 6f;
+        }
+
+        private float Caption(Transform p, float x, float y, string text)
+        {
+            var t = Label(p, "Cap_" + text, text, 16, TextAnchor.MiddleLeft, ShopArt.Hex("#cfe3d6"), x + 2f, y - 1f, 200f, 28f);
+            return x + 2f + Mathf.Ceil(t.preferredWidth) + 8f;
         }
 
         // =====================================================================
-        // TAB 1: ALET & SLOTLAR (LEFT LIST + RIGHT DIORAMA DETAIL PANEL)
+        // SEKME 1: ALETLER & SLOTLAR
         // =====================================================================
-        private void BuildToolsWorkshopTab()
+        private void BuildToolsTab(Transform p)
         {
             var wallet = PlayerWallet.Instance;
             if (wallet == null) return;
 
-            // Left List Container (636px wide)
-            var leftPanel = CreateSlicedPanel(tabToolsRoot.transform, "LeftItemsPanel", spSubPanelBg,
-                new Vector2(0, 0), new Vector2(0, 1), new Vector2(0, 0.5f),
-                Vector2.zero, new Vector2(636, 0));
-            var lpRt = leftPanel.GetComponent<RectTransform>();
-            lpRt.offsetMin = Vector2.zero;
-            lpRt.offsetMax = new Vector2(636, 0);
-
-            // Build exact 7 rows matching Konsept 2 order
-            var entries = new List<(WorkshopEntryKind kind, ShopItemId shopId, ToolId toolId)>
+            const float cardW = 209f, cardH = 216f, gap = 16f;
+            var entries = new (ShopItemId? shop, ToolId tool)[]
             {
-                (WorkshopEntryKind.ShopItem,    ShopItemId.BeltPouch,          ToolId.None),
-                (WorkshopEntryKind.ShopItem,    ShopItemId.Tool_MiniRoller,    ToolId.MiniRoller),
-                (WorkshopEntryKind.ShopItem,    ShopItemId.Tool_WaterScoopNet, ToolId.WaterScoopNet),
-                (WorkshopEntryKind.ShopItem,    ShopItemId.Tool_MedRoller,     ToolId.MedRoller),
-                (WorkshopEntryKind.StarterTool, ShopItemId.BeltPouch,          ToolId.Grabber),
-                (WorkshopEntryKind.StarterTool, ShopItemId.BeltPouch,          ToolId.GolfClub),
-                (WorkshopEntryKind.ShopItem,    ShopItemId.Slot3Unlock,        ToolId.None),
+                (ShopItemId.BeltPouch, ToolId.None),
+                (ShopItemId.Tool_MiniRoller, ToolId.MiniRoller),
+                (ShopItemId.Tool_WaterScoopNet, ToolId.WaterScoopNet),
+                (ShopItemId.Tool_MedRoller, ToolId.MedRoller),
+                (null, ToolId.Grabber),
+                (null, ToolId.GolfClub),
             };
-
-            float rowH = 66f;
-            float gap = 8f;
-            float y = -14f;
-
-            for (int i = 0; i < entries.Count; i++)
+            for (int i = 0; i < entries.Length; i++)
             {
-                int rowIndex = i;
-                var e = entries[i];
-
-                string title = "";
-                string sub = "";
-                string iconPath = "";
-                bool isLockRow = (e.kind == WorkshopEntryKind.ShopItem && e.shopId == ShopItemId.Slot3Unlock);
-
-                if (e.kind == WorkshopEntryKind.ShopItem)
-                {
-                    var def = wallet.Catalog.Find(x => x.Id == e.shopId);
-                    if (def != null)
-                    {
-                        title = def.Title;
-                        sub = string.IsNullOrEmpty(def.Subtitle) ? def.Description : def.Subtitle;
-                        iconPath = def.IconResource;
-                    }
-                }
-                else
-                {
-                    var td = wallet.GetToolDef(e.toolId);
-                    if (td != null)
-                    {
-                        title = td.Title;
-                        sub = td.ShortDesc;
-                        iconPath = td.IconResource;
-                    }
-                }
-
-                var rowObj = CreateSlicedPanel(leftPanel.transform, "Row_" + i, isLockRow ? spRowGold : spRowNormal,
-                    new Vector2(0, 1), new Vector2(1, 1), new Vector2(0.5f, 1),
-                    new Vector2(0, y), new Vector2(-28, rowH));
-                var rowBg = rowObj.GetComponent<Image>();
-
-                var rowBtn = rowObj.AddComponent<Button>();
-                rowBtn.targetGraphic = rowBg;
-                rowBtn.onClick.AddListener(() => SelectWorkshopRow(rowIndex));
-
-                // Left crisp Nano Banana Icon
-                var ic = CreateIcon(rowObj.transform, "Icon", LoadIcon(iconPath),
-                    new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(0, 0.5f),
-                    new Vector2(14, 0), new Vector2(48, 48));
-                if (isLockRow) ic.color = ColGoldBright;
-
-                // Title & compact subtitle
-                var tTitle = CreateText(rowObj.transform, "Title", title, 18, true, TextAnchor.UpperLeft, Color.white);
-                SetRect(tTitle.rectTransform, new Vector2(0, 1), new Vector2(0.68f, 1), new Vector2(0, 1), new Vector2(74, -9), new Vector2(0, 26));
-
-                var tSub = CreateText(rowObj.transform, "Sub", sub, 14, false, TextAnchor.LowerLeft, ColSlateMuted);
-                SetRect(tSub.rectTransform, new Vector2(0, 0), new Vector2(0.68f, 0), new Vector2(0, 0), new Vector2(74, 9), new Vector2(0, 22));
-
-                // Right status/buy pill button
-                var pillBtn = CreateButton(rowObj.transform, "ActionPill", "0 Altın", ColGreenBtn, Color.white, 16, () => OnWorkshopRowPillClicked(rowIndex));
-                SetRect(pillBtn.GetComponent<RectTransform>(), new Vector2(1, 0.5f), new Vector2(1, 0.5f), new Vector2(1, 0.5f), new Vector2(-12, 0), new Vector2(158, 40));
-
-                workshopRows.Add(new WorkshopRowUI
-                {
-                    Kind = e.kind,
-                    ShopId = e.shopId,
-                    ToolId = e.toolId,
-                    RowBg = rowBg,
-                    IconImg = ic,
-                    TitleText = tTitle,
-                    SubText = tSub,
-                    ActionPillBtn = pillBtn,
-                    ActionPillBg = pillBtn.GetComponent<Image>(),
-                    ActionPillText = pillBtn.GetComponentInChildren<Text>()
-                });
-
-                y -= (rowH + gap);
+                BuildCard(p, i, entries[i].shop, entries[i].tool, (i % 3) * (cardW + gap), (i / 3) * (cardH + gap), cardW, cardH);
             }
+            BuildLockStrip(p, 464f);
+            BuildProductDetail(p, 684f, 440f);
+        }
 
-            // Right Detail & Isometric Diorama Preview Panel (456px wide)
-            var rightPanel = CreateSlicedPanel(tabToolsRoot.transform, "RightDetailPanel", spSubPanelBg,
-                new Vector2(1, 0), new Vector2(1, 1), new Vector2(1, 0.5f),
-                Vector2.zero, new Vector2(456, 0));
-            var rpRt = rightPanel.GetComponent<RectTransform>();
-            rpRt.offsetMin = new Vector2(-456, 0);
-            rpRt.offsetMax = Vector2.zero;
+        private void BuildCard(Transform p, int index, ShopItemId? shop, ToolId tool, float x, float y, float w, float h)
+        {
+            var ui = new ProductUI { ShopId = shop, Tool = tool };
+            Describe(ui, out string title, out _, out _, out string icon);
 
-            var hdr = CreateText(rightPanel.transform, "DetailHdr", "ALET DETAY & ÖNİZLEME", 15, true, TextAnchor.MiddleLeft, new Color(0.70f, 0.78f, 0.88f));
-            SetRect(hdr.rectTransform, new Vector2(0, 1), new Vector2(1, 1), new Vector2(0.5f, 1), new Vector2(0, -14), new Vector2(-36, 24));
+            ui.Edge = Box(p, "CardEdge_" + index, ShopArt.Round(18), ColPanelDeep, x, y + 5f, w, h);
+            ui.Border = Box(p, "Card_" + index, ShopArt.Round(18), ColPaper, x, y, w, h);
+            MakeButton(ui.Border, () => SelectProduct(index));
+            var c = ui.Border.transform;
+            ui.Fill = Box(c, "Fill", ShopArt.Round(15), ColPaper, 3f, 3f, w - 6f, h - 6f);
 
-            // Isometric Turf-Island Diorama Showcase Box
-            var showcase = CreateSlicedPanel(rightPanel.transform, "DioramaShowcase", spShowcaseBg,
-                new Vector2(0, 1), new Vector2(1, 1), new Vector2(0.5f, 1),
-                new Vector2(0, -44), new Vector2(-36, 186));
+            var pic = Picture(c, "Icon", LoadIcon(icon), (w - 122f) * 0.5f, 12f, 122f, 122f);
+            ui.Border.gameObject.AddComponent<ShopCardHover>().icon = pic.rectTransform;
 
-            // Subtle warm radial spotlight
-            var glow = CreateIcon(showcase.transform, "SpotGlow", spRadialGlow,
-                new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f),
-                new Vector2(0, 12), new Vector2(210, 210));
-            glow.color = new Color(1f, 0.88f, 0.45f, 0.55f);
+            var name = Label(c, "Title", title, 18, TextAnchor.MiddleCenter, ColInk, 8f, 138f, w - 16f, 26f);
+            Fit(name, 13);
 
-            // Nano Banana Floating Isometric Golf Turf Island Pedestal!
-            CreateIcon(showcase.transform, "TurfPedestal", LoadIcon("UI/Icons/shop_pedestal_turf"),
-                new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0.5f, 0),
-                new Vector2(0, 6), new Vector2(198, 124));
+            ui.Coin = Picture(c, "Coin", LoadIcon("UI/Icons/icon_coin"), 0f, 170f, 28f, 28f);
+            ui.Price = Label(c, "Price", "0", 23, TextAnchor.MiddleLeft, ColInk, 0f, 168f, 120f, 32f, true);
 
-            // Floating Hero Tool Icon above the turf island!
-            detailPreviewBasePos = new Vector2(0f, 52f);
-            detailPreviewIcon = CreateIcon(showcase.transform, "ToolHeroPreview", null,
-                new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0.5f, 0),
-                detailPreviewBasePos, new Vector2(124, 124));
-            detailPreviewIconRt = detailPreviewIcon.rectTransform;
+            var badge = Box(c, "OwnedBadge", ShopArt.Round(8), ColGreen, (w - 125f) * 0.5f, 169f, 125f, 30f);
+            Box(badge.transform, "BadgeFill", ShopArt.Round(6), ShopArt.Hex("#eef7ef"), 2f, 2f, 121f, 26f);
+            ui.OwnedText = Label(badge.transform, "BadgeText", "", 15, TextAnchor.MiddleCenter, ShopArt.Hex("#1f5a3a"), 0f, 0f, 125f, 30f);
+            ui.OwnedBadge = badge.gameObject;
 
-            // Selected Tool Title (bold uppercase)
-            detailTitleText = CreateText(rightPanel.transform, "DetailTitle", "SU KEPÇESİ (NEHİR FİLESİ)", 20, true, TextAnchor.MiddleLeft, Color.white);
-            SetRect(detailTitleText.rectTransform, new Vector2(0, 1), new Vector2(1, 1), new Vector2(0.5f, 1), new Vector2(0, -242), new Vector2(-36, 28));
+            ui.Ribbon = Picture(c, "Ribbon", ShopArt.Ribbon(), w - 44f, -3f, 30f, 38f).gameObject;
+            products.Add(ui);
+        }
 
-            // 4 Segmented 8-Block Golden Stat Bars (matching Konsept 2!)
-            float statStartY = -278f;
-            float statRowH = 26f;
+        private void BuildLockStrip(Transform p, float y)
+        {
+            int index = products.Count;
+            var ui = new ProductUI { ShopId = ShopItemId.Slot3Unlock, Tool = ToolId.None };
+            const float w = 659f, h = 102f;
+
+            ui.Fill = Box(p, "Slot3Strip", ShopArt.Round(18), ColPanelDark, 0f, y, w, h);
+            MakeButton(ui.Fill, () => SelectProduct(index));
+            var c = ui.Fill.transform;
+            lockStripStitch = Stitches(c, 0f, 0f, w, h, 18f, 2f, ColFeltLine);
+
+            Box(c, "SlotTile", ShopArt.Round(14), ColFelt, 18f, 20f, 62f, 62f);
+            lockStripIcon = Picture(c, "SlotLock", null, 24f, 26f, 50f, 50f);
+            Box(c, "SlotNumber", ShopArt.Round(6), ColPaper, 10f, 12f, 24f, 24f);
+            Label(c, "SlotNumberText", "3", 15, TextAnchor.MiddleCenter, ColPanel, 10f, 12f, 24f, 24f);
+
+            Label(c, "Title", "3. Ekipman Slotu", 20, TextAnchor.MiddleLeft, Color.white, 98f, 23f, 330f, 28f);
+            Fit(Label(c, "Sub", "Aynı anda üç alet taşı: 1, 2 ve 3 ile değiştir.", 15, TextAnchor.MiddleLeft, ColMintText, 98f, 51f, 330f, 24f), 12);
+
+            unlockButton = CreateSlab(c, "UnlockBtn", 438f, 25f, 203f, 48f, 12, 4f, 18, 20, () => { SelectProduct(index); PlayerWallet.Instance?.TryBuy(ShopItemId.Slot3Unlock); });
+            StyleSlab(unlockButton, ColPaper, ShopArt.Hex("#b9a979"), ColInk);
+
+            var badge = Box(c, "UnlockedBadge", ShopArt.Round(10), ColGreen, 521f, 31f, 120f, 40f);
+            Label(badge.transform, "Text", "✓ AÇIK", 17, TextAnchor.MiddleCenter, Color.white, 0f, 0f, 120f, 40f);
+            unlockedBadge = badge.gameObject;
+
+            products.Add(ui);
+        }
+
+        private void BuildProductDetail(Transform p, float x, float w)
+        {
+            const float artH = 170f;
+            Box(p, "DetailEdge", ShopArt.Round(20), ShopArt.Hex("#0d2519"), x, 6f, w, BodyH);
+            var c = Box(p, "DetailCard", ShopArt.Round(20), ColPaper, x, 0f, w, BodyH).transform;
+
+            var art = Picture(c, "Diorama", ShopArt.Diorama((int)w, (int)artH, 20), 0f, 0f, w, artH);
+            art.preserveAspect = false;
+            var blob = Picture(c, "IconShadow", ShopArt.SoftShadow(), w * 0.5f - 64f, 140f, 128f, 26f);
+            blob.preserveAspect = false;
+            blob.color = new Color(0f, 0f, 0f, 0.38f);
+            detailIcon = Picture(c, "HeroIcon", null, w * 0.5f - 75f, 5f, 150f, 150f);
+            detailIconRt = detailIcon.rectTransform;
+            detailIconPos = detailIconRt.anchoredPosition;
+
+            Box(c, "TagBg", ShopArt.Round(6), ColPanel, 14f, 12f, 104f, 26f);
+            detailTag = Label(c, "Tag", "ALET", 14, TextAnchor.MiddleCenter, ColCreamText, 14f, 12f, 104f, 26f);
+
+            const float pad = 22f;
+            float inner = w - pad * 2f;
+            detailTitle = Label(c, "Title", "", 30, TextAnchor.MiddleLeft, ColPanel, pad, 182f, inner, 38f, true);
+            Fit(detailTitle, 20);
+            detailSub = Label(c, "Sub", "", 16, TextAnchor.MiddleLeft, ColInkGold, pad, 219f, inner, 22f);
+            detailDesc = Label(c, "Desc", "", 15, TextAnchor.UpperLeft, ColInkSoft, pad, 246f, inner, 66f);
+            detailDesc.horizontalOverflow = HorizontalWrapMode.Wrap;
+            Fit(detailDesc, 12);
+
+            // Skor kartı satırları
+            const float top = 320f, rowH = 36f;
+            Box(c, "ScoreTop", null, ColPaperLine, pad, top, inner, 2f);
             for (int r = 0; r < 4; r++)
             {
-                float ry = statStartY - r * statRowH;
-                var stTxt = CreateText(rightPanel.transform, "StatLbl_" + r, "Kapasite: +15 Top", 14, true, TextAnchor.MiddleLeft, ColSlateMuted);
-                stTxt.supportRichText = true;
-                SetRect(stTxt.rectTransform, new Vector2(0, 1), new Vector2(0, 1), new Vector2(0, 1), new Vector2(18, ry), new Vector2(246, 22));
-                statLabelTexts[r] = stTxt;
-
-                // 8 segmented mini squares on right edge
-                float blockW = 14f;
-                float blockH = 12f;
-                float blockGap = 3.5f;
-                float totalBlocksW = 8 * blockW + 7 * blockGap;
-                float startBX = -18f - totalBlocksW;
-
+                float ry = top + 2f + r * rowH;
+                statLabels[r] = Label(c, "StatLabel_" + r, "", 15, TextAnchor.MiddleLeft, ColInk, pad, ry, 112f, rowH);
+                statValues[r] = Label(c, "StatValue_" + r, "", 15, TextAnchor.MiddleRight, ColInk, pad + 112f, ry, 98f, rowH);
+                Fit(statLabels[r], 12);
+                Fit(statValues[r], 12);
+                const float barsX = 224f;
+                float barW = (inner - barsX - 7f * 4f) / 8f;
                 for (int b = 0; b < 8; b++)
                 {
-                    var bObj = new GameObject($"Bar_{r}_{b}");
-                    bObj.transform.SetParent(rightPanel.transform, false);
-                    var bImg = bObj.AddComponent<Image>();
-                    bImg.sprite = spStatBlock;
-                    bImg.type = Image.Type.Sliced;
-                    bImg.color = ColStatEmpty;
-                    bImg.raycastTarget = false;
-                    SetRect(bImg.rectTransform, new Vector2(1, 1), new Vector2(1, 1), new Vector2(0, 1),
-                        new Vector2(startBX + b * (blockW + blockGap), ry - 5f), new Vector2(blockW, blockH));
-                    statBlocks[r, b] = bImg;
+                    statBars[r, b] = Box(c, $"Bar_{r}_{b}", ShopArt.Round(3), ColPaperOff, pad + barsX + b * (barW + 4f), ry + rowH * 0.5f - 6f, barW, 12f);
                 }
+                DashedLine(c, pad, ry + rowH - 1f, inner);
             }
 
-            // Rich multi-line Description
-            detailDescText = CreateText(rightPanel.transform, "DetailDesc", "", 14, false, TextAnchor.UpperLeft, new Color(0.76f, 0.83f, 0.90f));
-            detailDescText.horizontalOverflow = HorizontalWrapMode.Wrap;
-            detailDescText.verticalOverflow = VerticalWrapMode.Overflow;
-            SetRect(detailDescText.rectTransform, new Vector2(0, 1), new Vector2(1, 1), new Vector2(0.5f, 1), new Vector2(0, -392), new Vector2(-36, 70));
-
-            // Bottom Action Area 1: Primary BUY / UNLOCK Button
-            detailBuyBtn = CreateButton(rightPanel.transform, "DetailBuyBtn", "SATIN AL — 550 Altın", ColGreenBtn, Color.white, 19, OnDetailPrimaryActionClicked);
-            SetRect(detailBuyBtn.GetComponent<RectTransform>(), new Vector2(0, 0), new Vector2(1, 0), new Vector2(0.5f, 0), new Vector2(0, 16), new Vector2(-36, 50));
-            detailBuyBtnBg = detailBuyBtn.GetComponent<Image>();
-            detailBuyBtnText = detailBuyBtn.GetComponentInChildren<Text>();
-
-            // Bottom Action Area 2: Slot Assignment Row (for owned hand tools)
-            detailSlotRow = new GameObject("DetailSlotRow");
-            detailSlotRow.transform.SetParent(rightPanel.transform, false);
-            SetRect(detailSlotRow.AddComponent<RectTransform>(), new Vector2(0, 0), new Vector2(1, 0), new Vector2(0.5f, 0), new Vector2(0, 16), new Vector2(-36, 50));
-
-            var assignLbl = CreateText(detailSlotRow.transform, "AssignLbl", "SLOT:", 15, true, TextAnchor.MiddleLeft, ColSlateMuted);
-            SetRect(assignLbl.rectTransform, new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(0, 0), new Vector2(62, 40));
-
-            float slotBtnW = 108f;
-            float slotBtnGap = 8f;
+            const float btnY = BodyH - 64f - 23f;
+            buyButton = CreateSlab(c, "BuyBtn", pad, btnY, inner, 64f, 16, 5f, 23, 25, BuySelected);
+            float sw = (inner - 20f) / PlayerWallet.MaxSlots;
             for (int s = 0; s < PlayerWallet.MaxSlots; s++)
             {
-                int slotIdx = s;
-                var sb = CreateButton(detailSlotRow.transform, "DetailSlot_" + (s + 1), $"Slot {s + 1}", ColSlateTab, Color.white, 16, () => AssignSelectedToolToSlot(slotIdx));
-                SetRect(sb.GetComponent<RectTransform>(), new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(0, 0.5f),
-                    new Vector2(68f + s * (slotBtnW + slotBtnGap), 0), new Vector2(slotBtnW, 44));
-                detailSlotBtns[s] = sb;
-                detailSlotBgs[s] = sb.GetComponent<Image>();
-                detailSlotLbls[s] = sb.GetComponentInChildren<Text>();
+                int slot = s;
+                slotButtons[s] = CreateSlab(c, "SlotBtn_" + (s + 1), pad + s * (sw + 10f), btnY, sw, 64f, 14, 5f, 17, 17, () => AssignSelectedToSlot(slot));
             }
-            detailSlotRow.SetActive(false);
-
-            // Bottom Action Area 3: Owned Passive Badge (Belt Pouch / Slot 3 unlocked)
-            detailOwnedBadge = CreateSlicedPanel(rightPanel.transform, "DetailOwnedBadge", spBtnBg,
-                new Vector2(0, 0), new Vector2(1, 0), new Vector2(0.5f, 0), new Vector2(0, 16), new Vector2(-36, 50));
-            detailOwnedBadge.GetComponent<Image>().color = new Color(0.14f, 0.34f, 0.22f, 0.96f);
-            detailOwnedBadgeText = CreateText(detailOwnedBadge.transform, "BadgeTxt", "AKTİF & KUŞANILDI", 18, true, TextAnchor.MiddleCenter, ColGreenBright);
-            Stretch(detailOwnedBadgeText.rectTransform, Vector2.zero, Vector2.zero);
-            detailOwnedBadge.SetActive(false);
         }
 
-        private void SelectWorkshopRow(int index)
+        private void SelectProduct(int index)
         {
-            if (index < 0 || index >= workshopRows.Count) return;
-            selectedWorkshopIndex = index;
+            selectedProduct = index;
             RefreshUI();
         }
 
-        private void OnWorkshopRowPillClicked(int index)
+        private void BuySelected()
         {
-            selectedWorkshopIndex = index;
-            var row = workshopRows[index];
+            var ui = products[selectedProduct];
+            if (ui.ShopId.HasValue) PlayerWallet.Instance?.TryBuy(ui.ShopId.Value);
+        }
+
+        private void AssignSelectedToSlot(int slot)
+        {
+            var ui = products[selectedProduct];
+            if (ui.Tool != ToolId.None) PlayerWallet.Instance?.AssignToolToSlot(ui.Tool, slot);
+        }
+
+        /// <summary>Ürünün adı, alt başlığı, açıklaması ve resmi. "Su Kepçesi (Nehir Filesi)" ikiye ayrılır.</summary>
+        private static void Describe(ProductUI ui, out string title, out string sub, out string desc, out string icon)
+        {
+            title = sub = desc = icon = "";
             var wallet = PlayerWallet.Instance;
-            if (wallet == null) return;
-
-            if (row.Kind == WorkshopEntryKind.ShopItem)
+            var tool = wallet.GetToolDef(ui.Tool);
+            var item = ui.ShopId.HasValue ? wallet.Catalog.Find(d => d.Id == ui.ShopId.Value) : null;
+            if (tool != null)
             {
-                var def = wallet.Catalog.Find(x => x.Id == row.ShopId);
-                if (def != null && wallet.GetLevel(def.Id) < def.MaxLevel)
-                {
-                    wallet.TryBuy(def.Id);
-                    return;
-                }
+                title = tool.Title; sub = tool.ShortDesc; desc = tool.LongDesc; icon = tool.IconResource;
             }
-            RefreshUI();
-        }
-
-        private void OnDetailPrimaryActionClicked()
-        {
-            if (selectedWorkshopIndex < 0 || selectedWorkshopIndex >= workshopRows.Count) return;
-            var row = workshopRows[selectedWorkshopIndex];
-            if (row.Kind == WorkshopEntryKind.ShopItem)
+            else if (item != null)
             {
-                PlayerWallet.Instance?.TryBuy(row.ShopId);
+                title = item.Title; sub = item.Subtitle; desc = item.Description; icon = item.IconResource;
             }
-        }
 
-        private void AssignSelectedToolToSlot(int slotIdx)
-        {
-            if (selectedWorkshopIndex < 0 || selectedWorkshopIndex >= workshopRows.Count) return;
-            var row = workshopRows[selectedWorkshopIndex];
-            if (row.ToolId != ToolId.None)
+            int open = title.IndexOf('(');
+            if (open > 0)
             {
-                PlayerWallet.Instance?.AssignToolToSlot(row.ToolId, slotIdx);
+                sub = title.Substring(open + 1).TrimEnd(')', ' ') + " • " + sub;
+                title = title.Substring(0, open).TrimEnd();
             }
         }
 
         // =====================================================================
-        // TAB 2: KARAKTER YÜKSELTMELERİ (3-BRANCH SKILL TREE + DETAIL PANEL)
+        // SEKME 2: KARAKTER YÜKSELTMELERİ
         // =====================================================================
-        private void BuildSkillTreeTab()
+        private void BuildUpgradesTab(Transform p)
         {
             var wallet = PlayerWallet.Instance;
             if (wallet == null) return;
 
-            // Left Interactive Skill Tree Board (704px wide)
-            var treePanel = CreateSlicedPanel(tabUpgradesRoot.transform, "SkillTreeBoard", spSubPanelBg,
-                new Vector2(0, 0), new Vector2(0, 1), new Vector2(0, 0.5f),
-                Vector2.zero, new Vector2(704, 0));
-            var tpRt = treePanel.GetComponent<RectTransform>();
-            tpRt.offsetMin = Vector2.zero;
-            tpRt.offsetMax = new Vector2(704, 0);
+            const float boardW = 712f;
+            var board = Box(p, "SkillBoard", ShopArt.Round(18), ColPanelDark, 0f, 0f, boardW, BodyH + 6f).transform;
+            Stitches(board, 0f, 0f, boardW, BodyH + 6f, 18f, 2f, ColFeltLine);
 
-            var hdr = CreateText(treePanel.transform, "TreeHdr", "KARAKTER GELİŞİM AĞACI", 15, true, TextAnchor.MiddleLeft, new Color(0.70f, 0.78f, 0.88f));
-            SetRect(hdr.rectTransform, new Vector2(0, 1), new Vector2(1, 1), new Vector2(0.5f, 1), new Vector2(0, -14), new Vector2(-36, 24));
+            const float node = 68f, rootX = 66f, trunkX = 126f;
+            float[] rowY = { 84f, 268f, 452f };
+            float[] colX = { 204f, 344f, 484f, 624f };
+            string[] branches = { "DAYANIKLILIK & KONDİSYON", "TOPLAMA HIZI & VERİMLİLİK", "MOBİLİTE & KAPASİTE" };
 
-            // Layout coordinates (top-left origin inside 704 x 544 board)
-            float rootX = 62f;
-            float trunkX = 120f;
-            float[] rowY = { -118f, -278f, -438f };
-            float[] tierX = { 188f, 324f, 460f, 596f };
-            float nodeSz = 62f;
-
-            // 1) Root Connector Trunk (Golden orthogonal lines from Kulüp Sporcusu -> all 3 branches!)
-            // Root stub to trunk
-            CreateTreeLine(treePanel.transform, "TrunkStub", new Vector2(rootX + 32f, rowY[1]), new Vector2(trunkX - (rootX + 32f) + 2f, 3f), ColLineActive);
-            // Vertical trunk spine spanning Branch 0..Branch 2
-            CreateTreeLine(treePanel.transform, "TrunkSpine", new Vector2(trunkX, rowY[0]), new Vector2(3f, Mathf.Abs(rowY[2] - rowY[0]) + 3f), ColLineActive);
-            // 3 Horizontal feeds into Tier-0 nodes
+            Box(board, "TrunkStub", null, ColGold, rootX, rowY[1] - 1.5f, trunkX - rootX, 3f);
+            Box(board, "TrunkSpine", null, ColGold, trunkX - 1.5f, rowY[0] - 1.5f, 3f, rowY[2] - rowY[0] + 3f);
             for (int b = 0; b < 3; b++)
             {
-                float feedW = (tierX[0] - nodeSz * 0.5f) - trunkX;
-                CreateTreeLine(treePanel.transform, "BranchFeed_" + b, new Vector2(trunkX, rowY[b]), new Vector2(feedW, 3f), ColLineActive);
+                Box(board, "BranchFeed_" + b, null, ColGold, trunkX, rowY[b] - 1.5f, colX[0] - trunkX, 3f);
+                Label(board, "BranchTitle_" + b, branches[b], 14, TextAnchor.MiddleCenter, ColGoldText, 170f, rowY[b] - 66f, 488f, 24f);
             }
 
-            // 2) Branch Category Headers
-            string[] branchTitles = { "DAYANIKLILIK & KONDİSYON", "TOPLAMA HIZI & VERİMLİLİK", "MOBİLİTE & KAPASİTE" };
-            for (int b = 0; b < 3; b++)
-            {
-                var bt = CreateText(treePanel.transform, "BranchHdr_" + b, branchTitles[b], 13, true, TextAnchor.MiddleCenter, new Color(0.92f, 0.76f, 0.34f, 0.92f));
-                SetRect(bt.rectTransform, new Vector2(0, 1), new Vector2(0, 1), new Vector2(0.5f, 0.5f),
-                    new Vector2((tierX[0] + tierX[3]) * 0.5f, rowY[b] + 50f), new Vector2(360, 20));
-            }
+            Box(board, "AthleteRing", ShopArt.Round(36), ColGold, rootX - 36f, rowY[1] - 36f, 72f, 72f);
+            Box(board, "AthleteFace", ShopArt.Round(32), ColFelt, rootX - 32f, rowY[1] - 32f, 64f, 64f);
+            Picture(board, "AthleteIcon", LoadIcon("UI/Icons/icon_skill_golfer"), rootX - 23f, rowY[1] - 23f, 46f, 46f);
+            Label(board, "AthleteName", "Kulüp\nSporcusu", 14, TextAnchor.UpperCenter, Color.white, rootX - 56f, rowY[1] + 40f, 112f, 38f);
+            athleteLevel = Label(board, "AthleteLevel", "", 14, TextAnchor.UpperCenter, ColGoldText, rootX - 56f, rowY[1] + 77f, 112f, 20f);
 
-            // 3) Root Athlete Emblem Node ("KULÜP SPORCUSU")
-            var rootTile = CreateSlicedPanel(treePanel.transform, "RootAthleteNode", spNodeUnlocked,
-                new Vector2(0, 1), new Vector2(0, 1), new Vector2(0.5f, 0.5f),
-                new Vector2(rootX, rowY[1]), new Vector2(66, 66));
-            CreateIcon(rootTile.transform, "GolferGlyph", LoadIcon("UI/Icons/icon_skill_golfer"),
-                new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f),
-                Vector2.zero, new Vector2(46, 46));
-
-            var rootName = CreateText(treePanel.transform, "RootName", "KULÜP\nSPORCUSU", 12, true, TextAnchor.UpperCenter, Color.white);
-            SetRect(rootName.rectTransform, new Vector2(0, 1), new Vector2(0, 1), new Vector2(0.5f, 1f),
-                new Vector2(rootX, rowY[1] - 38f), new Vector2(104, 32));
-
-            rootAthleteLevelText = CreateText(treePanel.transform, "RootLvl", "Seviye 1", 12, true, TextAnchor.UpperCenter, ColGoldBright);
-            SetRect(rootAthleteLevelText.rectTransform, new Vector2(0, 1), new Vector2(0, 1), new Vector2(0.5f, 1f),
-                new Vector2(rootX, rowY[1] - 70f), new Vector2(104, 20));
-
-            // 4) Build all 12 Skill Nodes + Horizontal Tier Connectors
             foreach (var def in wallet.SkillCatalog)
             {
-                int bIdx = (int)def.Branch;
-                int tIdx = def.TierIndex;
-                float nx = tierX[tIdx];
-                float ny = rowY[bIdx];
-
-                Image connLine = null;
-                if (tIdx > 0)
+                float cx = colX[def.TierIndex], cy = rowY[(int)def.Branch];
+                var ui = new SkillNodeUI { Def = def };
+                if (def.TierIndex > 0)
                 {
-                    float prevRight = tierX[tIdx - 1] + nodeSz * 0.5f;
-                    float curLeft = nx - nodeSz * 0.5f;
-                    connLine = CreateTreeLine(treePanel.transform, "Conn_" + def.Id,
-                        new Vector2(prevRight, ny), new Vector2(curLeft - prevRight, 3f), ColLineLocked);
+                    float from = colX[def.TierIndex - 1] + node * 0.5f;
+                    ui.Connector = Box(board, "Link_" + def.Id, null, ColFeltLine, from, cy - 1.5f, cx - node * 0.5f - from, 3f);
                 }
 
-                var nodeObj = CreateSlicedPanel(treePanel.transform, "Skill_" + def.Id, spNodeLocked,
-                    new Vector2(0, 1), new Vector2(0, 1), new Vector2(0.5f, 0.5f),
-                    new Vector2(nx, ny), new Vector2(nodeSz, nodeSz));
-                var frameBg = nodeObj.GetComponent<Image>();
+                ui.Border = Box(board, "Skill_" + def.Id, ShopArt.Round(15), ColFelt, cx - node * 0.5f, cy - node * 0.5f, node, node);
+                SkillId id = def.Id;
+                MakeButton(ui.Border, () => { selectedSkill = id; RefreshUI(); });
+                ui.Fill = Box(ui.Border.transform, "Fill", ShopArt.Round(12), ColFelt, 3f, 3f, node - 6f, node - 6f);
+                ui.Icon = Picture(ui.Border.transform, "Icon", LoadIcon(def.IconResource), 11f, 11f, 46f, 46f);
+                ui.Lock = Picture(ui.Border.transform, "Lock", LoadIcon("UI/Icons/icon_lock"), 21f, 21f, 26f, 26f);
 
-                SkillId capturedId = def.Id;
-                var btn = nodeObj.AddComponent<Button>();
-                btn.targetGraphic = frameBg;
-                btn.onClick.AddListener(() => SelectSkillNode(capturedId));
-
-                var iconImg = CreateIcon(nodeObj.transform, "Icon", LoadIcon(def.IconResource),
-                    new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f),
-                    Vector2.zero, new Vector2(44, 44));
-
-                var lockImg = CreateIcon(nodeObj.transform, "LockBadge", LoadIcon("UI/Icons/icon_lock"),
-                    new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f),
-                    Vector2.zero, new Vector2(26, 26));
-                lockImg.color = new Color(0.72f, 0.78f, 0.86f, 0.88f);
-
-                var nameTxt = CreateText(treePanel.transform, "Name_" + def.Id, def.ShortTitle, 12, true, TextAnchor.UpperCenter, Color.white);
-                SetRect(nameTxt.rectTransform, new Vector2(0, 1), new Vector2(0, 1), new Vector2(0.5f, 1f),
-                    new Vector2(nx, ny - 36f), new Vector2(124, 32));
-
-                var statTxt = CreateText(treePanel.transform, "Stat_" + def.Id, "Lvl 0/3", 11, true, TextAnchor.UpperCenter, ColGoldBright);
-                SetRect(statTxt.rectTransform, new Vector2(0, 1), new Vector2(0, 1), new Vector2(0.5f, 1f),
-                    new Vector2(nx, ny - 67f), new Vector2(124, 18));
-
-                skillNodes.Add(new SkillNodeUI
-                {
-                    Def = def,
-                    FrameBg = frameBg,
-                    IconImg = iconImg,
-                    LockOverlay = lockImg,
-                    NameText = nameTxt,
-                    StatusText = statTxt,
-                    ConnectorIn = connLine
-                });
+                ui.Name = Label(board, "Name_" + def.Id, def.ShortTitle, 14, TextAnchor.UpperCenter, Color.white, cx - 68f, cy + 38f, 136f, 38f);
+                ui.Status = Label(board, "Status_" + def.Id, "", 14, TextAnchor.UpperCenter, ColGoldText, cx - 68f, cy + 75f, 136f, 20f);
+                skillNodes.Add(ui);
             }
 
-            // Right Skill Detail Card (388px wide)
-            var detailPanel = CreateSlicedPanel(tabUpgradesRoot.transform, "SkillDetailPanel", spSubPanelBg,
-                new Vector2(1, 0), new Vector2(1, 1), new Vector2(1, 0.5f),
-                Vector2.zero, new Vector2(388, 0));
-            var dpRt = detailPanel.GetComponent<RectTransform>();
-            dpRt.offsetMin = new Vector2(-388, 0);
-            dpRt.offsetMax = Vector2.zero;
-
-            var dHdr = CreateText(detailPanel.transform, "SkillDetailHdr", "YETENEK DETAYI", 15, true, TextAnchor.MiddleLeft, new Color(0.70f, 0.78f, 0.88f));
-            SetRect(dHdr.rectTransform, new Vector2(0, 1), new Vector2(1, 1), new Vector2(0.5f, 1), new Vector2(0, -14), new Vector2(-36, 24));
-
-            // Glowing Hero Skill Icon
-            var halo = CreateIcon(detailPanel.transform, "SkillHalo", spRadialGlow,
-                new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0.5f, 0.5f),
-                new Vector2(0, -96), new Vector2(150, 150));
-            halo.color = new Color(1f, 0.84f, 0.30f, 0.65f);
-
-            skillDetailIcon = CreateIcon(detailPanel.transform, "SkillHeroIcon", null,
-                new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0.5f, 0.5f),
-                new Vector2(0, -96), new Vector2(88, 88));
-
-            skillDetailTitle = CreateText(detailPanel.transform, "SkillTitle", "YORULMA HIZI AZALTMA", 20, true, TextAnchor.MiddleCenter, Color.white);
-            SetRect(skillDetailTitle.rectTransform, new Vector2(0, 1), new Vector2(1, 1), new Vector2(0.5f, 1), new Vector2(0, -156), new Vector2(-32, 28));
-
-            skillDetailLevel = CreateText(detailPanel.transform, "SkillLvl", "Seviye 0/5", 15, true, TextAnchor.MiddleCenter, ColGoldBright);
-            SetRect(skillDetailLevel.rectTransform, new Vector2(0, 1), new Vector2(1, 1), new Vector2(0.5f, 1), new Vector2(0, -184), new Vector2(-32, 22));
-
-            // Mevcut & Sonraki descriptions
-            skillDetailCurrent = CreateText(detailPanel.transform, "SkillCur", "", 14, false, TextAnchor.UpperLeft, new Color(0.84f, 0.89f, 0.94f));
-            skillDetailCurrent.supportRichText = true;
-            skillDetailCurrent.horizontalOverflow = HorizontalWrapMode.Wrap;
-            SetRect(skillDetailCurrent.rectTransform, new Vector2(0, 1), new Vector2(1, 1), new Vector2(0.5f, 1), new Vector2(0, -222), new Vector2(-36, 58));
-
-            skillDetailNext = CreateText(detailPanel.transform, "SkillNext", "", 14, false, TextAnchor.UpperLeft, new Color(0.84f, 0.89f, 0.94f));
-            skillDetailNext.supportRichText = true;
-            skillDetailNext.horizontalOverflow = HorizontalWrapMode.Wrap;
-            SetRect(skillDetailNext.rectTransform, new Vector2(0, 1), new Vector2(1, 1), new Vector2(0.5f, 1), new Vector2(0, -286), new Vector2(-36, 58));
-
-            // Prerequisite status line
-            skillDetailPrereq = CreateText(detailPanel.transform, "SkillPrereq", "", 14, true, TextAnchor.MiddleLeft, ColGreenBright);
-            skillDetailPrereq.horizontalOverflow = HorizontalWrapMode.Wrap;
-            SetRect(skillDetailPrereq.rectTransform, new Vector2(0, 1), new Vector2(1, 1), new Vector2(0.5f, 1), new Vector2(0, -354), new Vector2(-36, 38));
-
-            // Big Emerald Upgrade Button
-            skillUpgradeBtn = CreateButton(detailPanel.transform, "SkillUpgradeBtn", "GELİŞTİR — 200 Altın", ColGreenBtn, Color.white, 19, () => PlayerWallet.Instance?.TryUpgradeSkill(selectedSkillId));
-            SetRect(skillUpgradeBtn.GetComponent<RectTransform>(), new Vector2(0, 0), new Vector2(1, 0), new Vector2(0.5f, 0), new Vector2(0, 82), new Vector2(-36, 50));
-            skillUpgradeBtnBg = skillUpgradeBtn.GetComponent<Image>();
-            skillUpgradeBtnText = skillUpgradeBtn.GetComponentInChildren<Text>();
-
-            var footerNote = CreateText(detailPanel.transform, "SkillFooterNote",
-                "Karakterinizin yorulma hızını, toplama hızını ve hareket kabiliyetini altınla kalıcı olarak geliştirin.",
-                13, false, TextAnchor.UpperLeft, ColSlateMuted);
-            footerNote.horizontalOverflow = HorizontalWrapMode.Wrap;
-            SetRect(footerNote.rectTransform, new Vector2(0, 0), new Vector2(1, 0), new Vector2(0.5f, 0), new Vector2(0, 16), new Vector2(-36, 52));
+            BuildSkillDetail(p, 736f, 388f);
         }
 
-        private Image CreateTreeLine(Transform parent, string name, Vector2 topLeftPos, Vector2 size, Color col)
+        private void BuildSkillDetail(Transform p, float x, float w)
         {
-            var obj = new GameObject(name);
-            obj.transform.SetParent(parent, false);
-            var img = obj.AddComponent<Image>();
-            img.color = col;
-            img.raycastTarget = false;
-            SetRect(img.rectTransform, new Vector2(0, 1), new Vector2(0, 1), new Vector2(0, 1), topLeftPos, size);
-            return img;
-        }
+            Box(p, "SkillEdge", ShopArt.Round(20), ShopArt.Hex("#0d2519"), x, 6f, w, BodyH);
+            var c = Box(p, "SkillCard", ShopArt.Round(20), ColPaper, x, 0f, w, BodyH).transform;
 
-        private void SelectSkillNode(SkillId id)
-        {
-            selectedSkillId = id;
-            RefreshUI();
+            Box(c, "SkillBand", ShopArt.RoundTop(20), ColFelt, 0f, 0f, w, 150f);
+            Box(c, "SkillRing", ShopArt.Round(58), ColGold, w * 0.5f - 58f, 17f, 116f, 116f);
+            Box(c, "SkillDisc", ShopArt.Round(54), ColPanel, w * 0.5f - 54f, 21f, 108f, 108f);
+            skillIcon = Picture(c, "SkillIcon", null, w * 0.5f - 38f, 37f, 76f, 76f);
+
+            const float pad = 22f;
+            float inner = w - pad * 2f;
+            skillTitle = Label(c, "Title", "", 28, TextAnchor.MiddleLeft, ColPanel, pad, 164f, inner, 38f, true);
+            Fit(skillTitle, 18);
+            skillLevel = Label(c, "Level", "", 16, TextAnchor.MiddleLeft, ColInkGold, pad, 203f, 120f, 24f);
+            for (int i = 0; i < skillPips.Length; i++)
+            {
+                skillPips[i] = Box(c, "Pip_" + i, ShopArt.Round(3), ColPaperOff, pad + 126f + i * 44f, 209f, 38f, 12f);
+            }
+
+            Box(c, "ScoreTop", null, ColPaperLine, pad, 238f, inner, 2f);
+            Label(c, "NowLabel", "Şu an", 15, TextAnchor.UpperLeft, ColInkGold, pad, 250f, inner, 22f);
+            skillCurrent = Paragraph(c, "Now", ColInk, pad, 271f, inner, 44f);
+            DashedLine(c, pad, 322f, inner);
+            Label(c, "NextLabel", "Sonraki seviye", 15, TextAnchor.UpperLeft, ColInkGold, pad, 332f, inner, 22f);
+            skillNext = Paragraph(c, "Next", ColGreen, pad, 353f, inner, 44f);
+            DashedLine(c, pad, 404f, inner);
+            skillPrereq = Paragraph(c, "Prereq", ColInk, pad, 413f, inner, 44f);
+
+            upgradeButton = CreateSlab(c, "UpgradeBtn", pad, BodyH - 87f, inner, 64f, 16, 5f, 23, 25, () => PlayerWallet.Instance?.TryUpgradeSkill(selectedSkill));
         }
 
         // =====================================================================
-        // LIVE REFRESH FOR BOTH TABS
+        // EKRANI GÜNCELLEME
         // =====================================================================
         private void RefreshUI()
         {
             var wallet = PlayerWallet.Instance;
-            if (wallet == null) return;
+            if (wallet == null || coinPillText == null) return;
 
-            if (shopCoinsText != null)
-            {
-                shopCoinsText.text = $"{wallet.coins:N0} <color=#E2C15A><size=21>Altın</size></color>";
-            }
+            coinPillText.text = Num(wallet.coins);
+            LayoutCoinPill();
+            capacityText.text = $"Kapasite <color=#FFFFFF>{wallet.carriedBalls} / {wallet.GetCurrentMaxCapacity()}</color> top";
 
-            RefreshWorkshopTab(wallet);
-            RefreshSkillTreeTab(wallet);
+            if (products.Count > 0) RefreshToolsTab(wallet);
+            if (skillNodes.Count > 0) RefreshUpgradesTab(wallet);
         }
 
-        private void RefreshWorkshopTab(PlayerWallet wallet)
+        private static bool IsOwned(PlayerWallet wallet, ProductUI ui, out int price)
         {
-            for (int i = 0; i < workshopRows.Count; i++)
+            price = 0;
+            if (!ui.ShopId.HasValue) return true; // başlangıç aletleri
+            var def = wallet.Catalog.Find(d => d.Id == ui.ShopId.Value);
+            if (def == null) return false;
+            price = wallet.GetPrice(def);
+            return wallet.GetLevel(def.Id) >= def.MaxLevel;
+        }
+
+        private void RefreshToolsTab(PlayerWallet wallet)
+        {
+            for (int i = 0; i < products.Count - 1; i++)
             {
-                var row = workshopRows[i];
-                bool isSelected = (i == selectedWorkshopIndex);
-                bool isLockRow = (row.Kind == WorkshopEntryKind.ShopItem && row.ShopId == ShopItemId.Slot3Unlock);
+                var ui = products[i];
+                bool selected = i == selectedProduct;
+                bool owned = IsOwned(wallet, ui, out int price);
 
-                row.RowBg.sprite = isSelected ? spRowSelected : (isLockRow ? spRowGold : spRowNormal);
+                Color fill = owned ? ShopArt.Hex("#e4efd9") : ColPaper;
+                ui.Fill.color = fill;
+                ui.Border.color = selected ? ColOrange : (owned ? ShopArt.Hex("#9cc29a") : ShopArt.Hex("#efe2bd"));
+                ui.Edge.color = selected ? ShopArt.Hex("#a14d12") : ShopArt.Hex("#0d2519");
+                float inset = selected ? 4f : 3f;
+                var size = ui.Border.rectTransform.sizeDelta;
+                Place(ui.Fill.rectTransform, inset, inset, size.x - inset * 2f, size.y - inset * 2f);
+                ui.Ribbon.SetActive(selected);
 
-                if (row.Kind == WorkshopEntryKind.StarterTool)
+                ui.OwnedBadge.SetActive(owned);
+                ui.Coin.gameObject.SetActive(!owned);
+                ui.Price.gameObject.SetActive(!owned);
+                if (owned)
                 {
-                    int slotIdx = wallet.FindToolSlot(row.ToolId);
-                    row.ActionPillBg.color = slotIdx >= 0 ? new Color(0.24f, 0.22f, 0.12f, 0.96f) : new Color(0.18f, 0.24f, 0.32f, 0.95f);
-                    row.ActionPillText.text = slotIdx >= 0 ? $"SLOT {slotIdx + 1}" : "SAHİP";
-                    row.ActionPillText.color = slotIdx >= 0 ? ColGoldBright : ColGreenBright;
-                    row.ActionPillBtn.interactable = true;
+                    int slot = wallet.FindToolSlot(ui.Tool);
+                    ui.OwnedText.text = ui.Tool == ToolId.None ? "✓ TAKILI" : (slot >= 0 ? $"✓ SLOT {slot + 1}" : "✓ SENİN");
                 }
                 else
                 {
-                    var def = wallet.Catalog.Find(x => x.Id == row.ShopId);
-                    if (def == null) continue;
-                    bool owned = wallet.GetLevel(def.Id) >= def.MaxLevel;
-                    int price = wallet.GetPrice(def);
-
-                    if (owned)
-                    {
-                        if (def.GrantsTool != ToolId.None)
-                        {
-                            int s = wallet.FindToolSlot(def.GrantsTool);
-                            row.ActionPillBg.color = s >= 0 ? new Color(0.24f, 0.22f, 0.12f, 0.96f) : new Color(0.16f, 0.28f, 0.22f, 0.96f);
-                            row.ActionPillText.text = s >= 0 ? $"SLOT {s + 1}" : "SAHİP";
-                            row.ActionPillText.color = s >= 0 ? ColGoldBright : ColGreenBright;
-                        }
-                        else
-                        {
-                            row.ActionPillBg.color = new Color(0.15f, 0.30f, 0.20f, 0.96f);
-                            row.ActionPillText.text = isLockRow ? "AÇILDI" : "AKTİF";
-                            row.ActionPillText.color = ColGreenBright;
-                        }
-                        row.ActionPillBtn.interactable = true;
-                    }
-                    else
-                    {
-                        bool canAfford = wallet.coins >= price;
-                        if (isLockRow)
-                        {
-                            row.ActionPillBg.color = canAfford ? ColGold : new Color(0.36f, 0.26f, 0.14f, 0.90f);
-                            row.ActionPillText.text = $"{price:N0} Altın - AÇ";
-                            row.ActionPillText.color = canAfford ? ColDarkInk : new Color(0.86f, 0.78f, 0.64f);
-                        }
-                        else
-                        {
-                            row.ActionPillBg.color = canAfford ? ColGreenBtn : new Color(0.36f, 0.20f, 0.22f, 0.92f);
-                            row.ActionPillText.text = $"{price:N0} Altın";
-                            row.ActionPillText.color = Color.white;
-                        }
-                        row.ActionPillBtn.interactable = true;
-                    }
+                    ui.Price.text = Num(price);
+                    ui.Price.color = wallet.coins >= price ? ColInk : ShopArt.Hex("#b0381a");
+                    float tw = Mathf.Ceil(ui.Price.preferredWidth);
+                    float x = (size.x - (28f + 6f + tw)) * 0.5f;
+                    Place(ui.Coin.rectTransform, x, 170f, 28f, 28f);
+                    Place(ui.Price.rectTransform, x + 34f, 168f, tw + 4f, 32f);
                 }
             }
 
-            // Refresh Right Detail & Diorama Panel
-            if (selectedWorkshopIndex < 0 || selectedWorkshopIndex >= workshopRows.Count) return;
-            var sel = workshopRows[selectedWorkshopIndex];
+            // 3. slot şeridi
+            int last = products.Count - 1;
+            bool slotOpen = IsOwned(wallet, products[last], out int slotPrice);
+            bool canOpen = wallet.coins >= slotPrice;
+            lockStripStitch.color = selectedProduct == last ? ColOrange : ColFeltLine;
+            unlockButton.Show(!slotOpen);
+            unlockedBadge.SetActive(slotOpen);
 
-            string previewIconPath = "";
-            string title = "";
-            string desc = "";
-            string[] statTexts = new string[4];
-            int[] statVals = new int[4];
-            bool ownedSel = false;
-            bool isHandTool = sel.ToolId != ToolId.None;
-            bool isSlot3 = sel.Kind == WorkshopEntryKind.ShopItem && sel.ShopId == ShopItemId.Slot3Unlock;
-            int buyPrice = 0;
-
-            if (isHandTool)
+            // Kutuda açılana kadar kilit, sonra 3. slottaki alet görünür
+            var third = slotOpen ? wallet.GetToolDef(wallet.slots[2]) : null;
+            lockStripIcon.sprite = LoadIcon(third != null ? third.IconResource : "UI/Icons/icon_lock");
+            lockStripIcon.enabled = !slotOpen || third != null;
+            float iconSize = slotOpen ? 52f : 34f;
+            Place(lockStripIcon.rectTransform, 49f - iconSize * 0.5f, 51f - iconSize * 0.5f, iconSize, iconSize);
+            if (!slotOpen)
             {
-                var td = wallet.GetToolDef(sel.ToolId);
-                if (td != null)
-                {
-                    previewIconPath = td.IconResource;
-                    title = ToTurkishUpper(td.Title);
-                    desc = td.LongDesc;
-                    statTexts[0] = $"Kapasite: <color=#F6CA2E>{td.CapStatText}</color>";    statVals[0] = td.CapBars;
-                    statTexts[1] = $"Menzil: <color=#F6CA2E>{td.RangeStatText}</color>";    statVals[1] = td.RangeBars;
-                    statTexts[2] = $"Toplama Hızı: <color=#F6CA2E>{td.SpeedStatText}</color>"; statVals[2] = td.SpeedBars;
-                    statTexts[3] = $"Ağırlık: <color=#F6CA2E>{td.WeightStatText}</color>";  statVals[3] = td.WeightBars;
-                }
-                ownedSel = wallet.OwnsTool(sel.ToolId);
-                if (!ownedSel && sel.Kind == WorkshopEntryKind.ShopItem)
-                {
-                    var sdef = wallet.Catalog.Find(x => x.Id == sel.ShopId);
-                    if (sdef != null) buyPrice = wallet.GetPrice(sdef);
-                }
+                SetSlabText(unlockButton, "Kilidi aç", Num(slotPrice));
+                unlockButton.Price.color = canOpen ? ColInk : ShopArt.Hex("#b0381a");
+            }
+
+            RefreshProductDetail(wallet, products[selectedProduct], selectedProduct == last);
+        }
+
+        private void RefreshProductDetail(PlayerWallet wallet, ProductUI ui, bool isSlot)
+        {
+            Describe(ui, out string title, out string sub, out string desc, out string icon);
+            detailTitle.text = title;
+            detailSub.text = sub;
+            detailDesc.text = desc;
+            detailTag.text = isSlot ? "SLOT" : (ui.Tool == ToolId.None ? "AKSESUAR" : "ALET");
+            detailIcon.sprite = LoadIcon(icon);
+            detailIcon.color = isSlot ? ColPanel : Color.white; // kilit resmi beyaz, gökyüzünde kaybolmasın
+
+            var tool = wallet.GetToolDef(ui.Tool);
+            if (tool != null)
+            {
+                SetStat(0, "Kapasite", tool.CapStatText, tool.CapBars);
+                SetStat(1, "Menzil", tool.RangeStatText, tool.RangeBars);
+                SetStat(2, "Toplama hızı", tool.SpeedStatText, tool.SpeedBars);
+                SetStat(3, "Ağırlık", tool.WeightStatText, tool.WeightBars);
+            }
+            else if (isSlot)
+            {
+                SetStat(0, "Ekstra slot", "+1 Kalıcı", 8);
+                SetStat(1, "Kısayol", "3 tuşu", 8);
+                SetStat(2, "Geçiş", "Anında", 7);
+                SetStat(3, "Süre", "Süresiz", 8);
             }
             else
             {
-                var sdef = wallet.Catalog.Find(x => x.Id == sel.ShopId);
-                if (sdef != null)
-                {
-                    previewIconPath = sdef.IconResource;
-                    title = ToTurkishUpper(sdef.Title);
-                    desc = sdef.Description;
-                    ownedSel = wallet.GetLevel(sdef.Id) >= sdef.MaxLevel;
-                    buyPrice = wallet.GetPrice(sdef);
-
-                    if (sdef.Id == ShopItemId.BeltPouch)
-                    {
-                        statTexts[0] = "Kapasite Bonusu: <color=#F6CA2E>+10 Top</color>"; statVals[0] = 6;
-                        statTexts[1] = "Uyumluluk: <color=#F6CA2E>Tüm Aletler</color>";  statVals[1] = 8;
-                        statTexts[2] = "Kullanım: <color=#F6CA2E>Pasif (Bel)</color>";   statVals[2] = 8;
-                        statTexts[3] = "Ağırlık: <color=#F6CA2E>Çok Hafif</color>";      statVals[3] = 2;
-                    }
-                    else
-                    {
-                        statTexts[0] = "Ekstra Slot: <color=#F6CA2E>+1 Kalıcı</color>";   statVals[0] = 8;
-                        statTexts[1] = "Kısayol Tuşu: <color=#F6CA2E>[3] Tuşu</color>";   statVals[1] = 8;
-                        statTexts[2] = "Hızlı Geçiş: <color=#F6CA2E>Anında</color>";      statVals[2] = 7;
-                        statTexts[3] = "Kalıcılık: <color=#F6CA2E>Süresiz</color>";       statVals[3] = 8;
-                    }
-                }
+                SetStat(0, "Kapasite", "+10 Top", 6);
+                SetStat(1, "Uyumluluk", "Tüm aletler", 8);
+                SetStat(2, "Kullanım", "Hep takılı", 8);
+                SetStat(3, "Ağırlık", "Çok Hafif", 2);
             }
 
-            if (detailPreviewIcon != null)
+            bool owned = IsOwned(wallet, ui, out int price);
+            bool assignable = owned && ui.Tool != ToolId.None;
+            buyButton.Show(!assignable);
+            for (int s = 0; s < slotButtons.Length; s++)
             {
-                detailPreviewIcon.sprite = LoadIcon(previewIconPath);
-                detailPreviewIcon.color = isSlot3 ? ColGoldBright : Color.white;
+                slotButtons[s].Show(assignable);
+                if (!assignable) continue;
+
+                bool unlocked = wallet.IsSlotUnlocked(s);
+                bool here = unlocked && wallet.slots[s] == ui.Tool;
+                slotButtons[s].Button.interactable = unlocked;
+                if (here)           StyleSlab(slotButtons[s], ColGreen, ColGreenDark, Color.white);
+                else if (unlocked)  StyleSlab(slotButtons[s], Color.white, ShopArt.Hex("#b9a979"), ColInk);
+                else                StyleSlab(slotButtons[s], ColPaperOff, ColPaperLine, ColInkGold);
+                string state = here ? "✓ Takılı" : (unlocked ? "Buraya tak" : "Kilitli");
+                SetSlabText(slotButtons[s], $"Slot {s + 1}\n<size=14>{state}</size>", null);
             }
-            if (detailTitleText != null) detailTitleText.text = title;
-            if (detailDescText != null) detailDescText.text = desc;
+            if (assignable) return;
 
-            for (int r = 0; r < 4; r++)
+            if (owned)
             {
-                if (statLabelTexts[r] != null) statLabelTexts[r].text = statTexts[r];
-                for (int b = 0; b < 8; b++)
-                {
-                    if (statBlocks[r, b] != null)
-                        statBlocks[r, b].color = (b < statVals[r]) ? ColGold : ColStatEmpty;
-                }
+                buyButton.Button.interactable = false;
+                StyleSlab(buyButton, ColGreen, ColGreenDark, Color.white);
+                SetSlabText(buyButton, isSlot ? "✓ 3. slot açık" : "✓ Belinde takılı", null);
             }
-
-            // Toggle bottom action area: Buy vs Slot Assign vs Active Passive Badge
-            if (!ownedSel)
+            else if (wallet.coins >= price)
             {
-                detailBuyBtn.gameObject.SetActive(true);
-                detailSlotRow.SetActive(false);
-                detailOwnedBadge.SetActive(false);
-
-                bool canAfford = wallet.coins >= buyPrice;
-                detailBuyBtn.interactable = canAfford;
-                detailBuyBtnBg.color = canAfford
-                    ? (isSlot3 ? ColGold : ColGreenBtn)
-                    : new Color(0.40f, 0.22f, 0.22f, 0.92f);
-                detailBuyBtnText.color = (canAfford && isSlot3) ? ColDarkInk : Color.white;
-                detailBuyBtnText.text = isSlot3
-                    ? $"SLOTU AÇ — {buyPrice:N0} Altın"
-                    : $"SATIN AL — {buyPrice:N0} Altın";
-            }
-            else if (isHandTool)
-            {
-                detailBuyBtn.gameObject.SetActive(false);
-                detailSlotRow.SetActive(true);
-                detailOwnedBadge.SetActive(false);
-
-                for (int s = 0; s < PlayerWallet.MaxSlots; s++)
-                {
-                    bool unlocked = wallet.IsSlotUnlocked(s);
-                    bool equipped = unlocked && wallet.slots[s] == sel.ToolId;
-                    detailSlotBtns[s].interactable = unlocked;
-
-                    if (!unlocked)
-                    {
-                        detailSlotLbls[s].text = "Kilitli";
-                        detailSlotLbls[s].color = ColSlateMuted;
-                        detailSlotBgs[s].color = new Color(0.14f, 0.17f, 0.23f, 0.90f);
-                    }
-                    else if (equipped)
-                    {
-                        detailSlotLbls[s].text = $"Slot {s + 1} ✓";
-                        detailSlotLbls[s].color = ColDarkInk;
-                        detailSlotBgs[s].color = ColGold;
-                    }
-                    else
-                    {
-                        detailSlotLbls[s].text = $"Slot {s + 1}";
-                        detailSlotLbls[s].color = Color.white;
-                        detailSlotBgs[s].color = new Color(0.20f, 0.28f, 0.38f, 1f);
-                    }
-                }
+                buyButton.Button.interactable = true;
+                StyleSlab(buyButton, ColBuy, ColBuyDark, Color.white);
+                SetSlabText(buyButton, isSlot ? "Kilidi aç" : "Satın al", Num(price));
             }
             else
             {
-                detailBuyBtn.gameObject.SetActive(false);
-                detailSlotRow.SetActive(false);
-                detailOwnedBadge.SetActive(true);
-                detailOwnedBadgeText.text = isSlot3 ? "✓ 3. EKİPMAN SLOTU AÇIK" : "✓ BELDE KUŞANILI (+10 KAPASİTE)";
+                buyButton.Button.interactable = false;
+                StyleSlab(buyButton, ColOff, ColOffDark, Color.white);
+                SetSlabText(buyButton, "Altının yetmiyor", Num(price));
             }
         }
 
-        private void RefreshSkillTreeTab(PlayerWallet wallet)
+        private void SetStat(int row, string label, string value, int bars)
         {
-            if (rootAthleteLevelText != null)
-            {
-                rootAthleteLevelText.text = $"Seviye {wallet.TotalCharacterLevel}";
-            }
+            statLabels[row].text = label;
+            statValues[row].text = value;
+            for (int b = 0; b < 8; b++) statBars[row, b].color = b < bars ? ColGreen : ColPaperOff;
+        }
 
-            // Refresh all 12 tree nodes
-            for (int i = 0; i < skillNodes.Count; i++)
+        private void RefreshUpgradesTab(PlayerWallet wallet)
+        {
+            athleteLevel.text = $"Seviye {wallet.TotalCharacterLevel}";
+
+            foreach (var n in skillNodes)
             {
-                var n = skillNodes[i];
                 int lvl = wallet.GetSkillLevel(n.Def.Id);
+                int price = wallet.GetSkillPrice(n.Def);
                 bool unlocked = wallet.IsSkillUnlocked(n.Def);
                 bool maxed = lvl >= n.Def.MaxLevel;
-                bool isSel = n.Def.Id == selectedSkillId;
-                int price = wallet.GetSkillPrice(n.Def);
+                bool selected = n.Def.Id == selectedSkill;
 
-                if (n.ConnectorIn != null)
-                {
-                    n.ConnectorIn.color = unlocked ? ColLineActive : ColLineLocked;
-                }
+                if (n.Connector != null) n.Connector.color = unlocked ? ColGold : ShopArt.Hex("#3a6650");
+                n.Border.color = selected ? ColOrange : (maxed ? ShopArt.Hex("#8fd6a5") : (unlocked ? ColGold : ShopArt.Hex("#3a6650")));
+                n.Fill.color = selected ? ColPaper : (maxed ? ColGreen : (unlocked ? ColFelt : ColPanel));
+                n.Icon.color = unlocked ? Color.white : new Color(1f, 1f, 1f, selected ? 0.4f : 0.22f);
+                n.Lock.gameObject.SetActive(!unlocked);
+                n.Lock.color = selected ? ColPanel : ShopArt.Hex("#cfe3d6");
+                n.Name.color = unlocked ? Color.white : ShopArt.Hex("#a9c6b5");
 
-                if (isSel)          n.FrameBg.sprite = spNodeSelected;
-                else if (maxed)     n.FrameBg.sprite = spNodeMaxed;
-                else if (unlocked)  n.FrameBg.sprite = spNodeUnlocked;
-                else                n.FrameBg.sprite = spNodeLocked;
-
-                n.LockOverlay.gameObject.SetActive(!unlocked);
-                n.IconImg.color = unlocked ? Color.white : new Color(0.40f, 0.45f, 0.54f, 0.30f);
-                n.NameText.color = unlocked ? Color.white : new Color(0.55f, 0.62f, 0.72f, 0.80f);
-
-                if (!unlocked)
-                {
-                    n.StatusText.text = "Kilitli";
-                    n.StatusText.color = new Color(0.54f, 0.60f, 0.70f, 0.85f);
-                }
-                else if (maxed)
-                {
-                    n.StatusText.text = "MAX";
-                    n.StatusText.color = ColGreenBright;
-                }
-                else if (lvl > 0)
-                {
-                    n.StatusText.text = $"Lvl {lvl}/{n.Def.MaxLevel}";
-                    n.StatusText.color = ColGoldBright;
-                }
-                else
-                {
-                    n.StatusText.text = $"{price:N0} Altın";
-                    n.StatusText.color = wallet.coins >= price ? ColGoldBright : new Color(0.86f, 0.52f, 0.48f);
-                }
+                if (!unlocked)      { n.Status.text = "Kilitli"; n.Status.color = ShopArt.Hex("#a9c6b5"); }
+                else if (maxed)     { n.Status.text = "✓ Tamam"; n.Status.color = ShopArt.Hex("#8fd6a5"); }
+                else if (lvl > 0)   { n.Status.text = $"Seviye {lvl}/{n.Def.MaxLevel}"; n.Status.color = ColGoldText; }
+                else                { n.Status.text = $"{Num(price)} altın"; n.Status.color = wallet.coins >= price ? ColGoldText : ShopArt.Hex("#ffb199"); }
             }
 
-            // Refresh Right Skill Detail Panel
-            var sel = wallet.GetSkillDef(selectedSkillId);
+            var sel = wallet.GetSkillDef(selectedSkill);
             if (sel == null) return;
 
-            int curLvl = wallet.GetSkillLevel(sel.Id);
-            bool selUnlocked = wallet.IsSkillUnlocked(sel);
-            bool selMaxed = curLvl >= sel.MaxLevel;
-            int selPrice = wallet.GetSkillPrice(sel);
+            int cur = wallet.GetSkillLevel(sel.Id);
+            int cost = wallet.GetSkillPrice(sel);
+            bool open = wallet.IsSkillUnlocked(sel);
+            bool full = cur >= sel.MaxLevel;
 
-            if (skillDetailIcon != null)
+            skillIcon.sprite = LoadIcon(sel.IconResource);
+            skillIcon.color = open ? Color.white : new Color(1f, 1f, 1f, 0.45f);
+            skillTitle.text = sel.Title;
+            skillLevel.text = $"Seviye {cur} / {sel.MaxLevel}";
+            for (int i = 0; i < skillPips.Length; i++)
             {
-                skillDetailIcon.sprite = LoadIcon(sel.IconResource);
-                skillDetailIcon.color = selUnlocked ? Color.white : new Color(0.55f, 0.60f, 0.68f, 0.72f);
-            }
-            if (skillDetailTitle != null) skillDetailTitle.text = ToTurkishUpper(sel.Title);
-            if (skillDetailLevel != null) skillDetailLevel.text = $"Seviye {curLvl}/{sel.MaxLevel}";
-
-            // Current & Next bonus text
-            string curDesc = curLvl <= 0
-                ? "Henüz geliştirilmedi (Seviye 0)."
-                : FormatSkillDesc(sel.CurrentDescFormat, sel.StepValue * curLvl, sel.SecondaryStepValue * curLvl);
-            if (skillDetailCurrent != null)
-            {
-                skillDetailCurrent.text = $"<b><color=#DCE6F2>Mevcut:</color></b>\n{curDesc}";
+                skillPips[i].gameObject.SetActive(i < sel.MaxLevel);
+                skillPips[i].color = i < cur ? ColGreen : ColPaperOff;
             }
 
-            if (skillDetailNext != null)
-            {
-                if (selMaxed)
-                {
-                    skillDetailNext.text = "<b><color=#56E878>Durum:</color></b>\nBu yetenek maksimum seviyeye ulaştı!";
-                }
-                else
-                {
-                    string nxt = FormatSkillDesc(sel.NextDescFormat, sel.StepValue * (curLvl + 1), sel.SecondaryStepValue * (curLvl + 1));
-                    skillDetailNext.text = $"<b><color=#DCE6F2>Sonraki:</color></b>\n<color=#8AE6A4>{nxt}</color>";
-                }
-            }
+            skillCurrent.text = cur <= 0
+                ? "Henüz geliştirilmedi."
+                : FormatSkillDesc(sel.CurrentDescFormat, sel.StepValue * cur, sel.SecondaryStepValue * cur);
+            skillNext.text = full
+                ? "Bu yetenek en üst seviyede."
+                : FormatSkillDesc(sel.NextDescFormat, sel.StepValue * (cur + 1), sel.SecondaryStepValue * (cur + 1));
 
-            // Prerequisite indicator
-            if (skillDetailPrereq != null)
+            if (sel.PrereqSkill == SkillId.None)
             {
-                if (sel.PrereqSkill == SkillId.None)
-                {
-                    skillDetailPrereq.text = "✓ Başlangıç Yeteneği (Açık)";
-                    skillDetailPrereq.color = ColGreenBright;
-                }
-                else
-                {
-                    var pre = wallet.GetSkillDef(sel.PrereqSkill);
-                    string preTitle = pre != null ? pre.Title : "Önceki Yetenek";
-                    int preCur = wallet.GetSkillLevel(sel.PrereqSkill);
-                    if (selUnlocked)
-                    {
-                        skillDetailPrereq.text = $"✓ {preTitle} Lvl {sel.PrereqLevel} Gerekli (Tamamlandı)";
-                        skillDetailPrereq.color = ColGreenBright;
-                    }
-                    else
-                    {
-                        skillDetailPrereq.text = $"• {preTitle} Lvl {sel.PrereqLevel} Gerekli (Şu an: Lvl {preCur})";
-                        skillDetailPrereq.color = new Color(0.98f, 0.68f, 0.28f);
-                    }
-                }
-            }
-
-            // Upgrade button state
-            if (selMaxed)
-            {
-                skillUpgradeBtn.interactable = false;
-                skillUpgradeBtnBg.color = new Color(0.16f, 0.32f, 0.22f, 0.95f);
-                skillUpgradeBtnText.text = "✓ MAKSİMUM SEVİYE";
-                skillUpgradeBtnText.color = ColGreenBright;
-            }
-            else if (!selUnlocked)
-            {
-                skillUpgradeBtn.interactable = false;
-                skillUpgradeBtnBg.color = new Color(0.22f, 0.26f, 0.34f, 0.92f);
-                skillUpgradeBtnText.text = "KİLİTLİ";
-                skillUpgradeBtnText.color = ColSlateMuted;
+                skillPrereq.text = "✓ Başlangıç yeteneği, herkese açık";
+                skillPrereq.color = ColGreen;
             }
             else
             {
-                bool canAfford = wallet.coins >= selPrice;
-                skillUpgradeBtn.interactable = canAfford;
-                skillUpgradeBtnBg.color = canAfford ? ColGreenBtn : new Color(0.40f, 0.22f, 0.22f, 0.92f);
-                skillUpgradeBtnText.text = $"GELİŞTİR — {selPrice:N0} Altın";
-                skillUpgradeBtnText.color = Color.white;
+                var pre = wallet.GetSkillDef(sel.PrereqSkill);
+                string need = $"{(pre != null ? pre.Title : "Önceki yetenek")} seviye {sel.PrereqLevel}";
+                skillPrereq.text = open ? $"✓ {need} tamam" : $"Önce {need} olmalı (şu an {wallet.GetSkillLevel(sel.PrereqSkill)})";
+                skillPrereq.color = open ? ColGreen : ShopArt.Hex("#b0381a");
             }
-        }
 
-        private static string ToTurkishUpper(string s)
-        {
-            if (string.IsNullOrEmpty(s)) return "";
-            return s.Replace('i', 'İ').Replace('ı', 'I').ToUpperInvariant();
+            bool affordable = wallet.coins >= cost;
+            upgradeButton.Button.interactable = open && !full && affordable;
+            if (full)
+            {
+                StyleSlab(upgradeButton, ColGreen, ColGreenDark, Color.white);
+                SetSlabText(upgradeButton, "✓ En üst seviye", null);
+            }
+            else if (!open)
+            {
+                StyleSlab(upgradeButton, ColOff, ColOffDark, Color.white);
+                SetSlabText(upgradeButton, "Kilitli", null);
+            }
+            else if (affordable)
+            {
+                StyleSlab(upgradeButton, ColBuy, ColBuyDark, Color.white);
+                SetSlabText(upgradeButton, "Geliştir", Num(cost));
+            }
+            else
+            {
+                StyleSlab(upgradeButton, ColOff, ColOffDark, Color.white);
+                SetSlabText(upgradeButton, "Altının yetmiyor", Num(cost));
+            }
         }
 
         private static string FormatSkillDesc(string fmt, float v1, float v2)
         {
             try { return string.Format(fmt, v1, v2); }
-            catch { return fmt; }
+            catch (FormatException) { return fmt; }
         }
 
-        public void ShowToast(string msg)
+        // =====================================================================
+        // YAPI TAŞLARI (konumlar sol üst köşeden, tasarım birimiyle)
+        // =====================================================================
+        private static void Place(RectTransform rt, float x, float y, float w, float h)
         {
-            if (toastRoot == null || toastText == null) return;
-            toastText.text = msg;
-            toastRoot.SetActive(true);
-            toastTimer = 3.4f;
+            rt.anchorMin = rt.anchorMax = rt.pivot = new Vector2(0f, 1f);
+            rt.anchoredPosition = new Vector2(x, -y);
+            rt.sizeDelta = new Vector2(w, h);
         }
 
-        // =====================================================================
-        // UI ELEMENT HELPERS
-        // =====================================================================
-        private GameObject CreateSlicedPanel(Transform parent, string name, Sprite sp, Vector2 aMin, Vector2 aMax, Vector2 pivot, Vector2 pos, Vector2 size)
+        private static void Stretch(RectTransform rt, float inset)
+        {
+            rt.anchorMin = Vector2.zero;
+            rt.anchorMax = Vector2.one;
+            rt.offsetMin = new Vector2(inset, inset);
+            rt.offsetMax = new Vector2(-inset, -inset);
+        }
+
+        private static GameObject Group(Transform p, string name, float x, float y, float w, float h)
         {
             var obj = new GameObject(name);
-            obj.transform.SetParent(parent, false);
-            var img = obj.AddComponent<Image>();
-            img.sprite = sp;
-            img.type = Image.Type.Sliced;
-            img.color = Color.white;
-            SetRect(img.rectTransform, aMin, aMax, pivot, pos, size);
+            obj.transform.SetParent(p, false);
+            Place(obj.AddComponent<RectTransform>(), x, y, w, h);
             return obj;
         }
 
-        private Image CreateIcon(Transform parent, string name, Sprite sp, Vector2 aMin, Vector2 aMax, Vector2 pivot, Vector2 pos, Vector2 size)
+        private static Image Box(Transform p, string name, Sprite sp, Color color, float x, float y, float w, float h)
         {
-            var obj = new GameObject(name);
-            obj.transform.SetParent(parent, false);
+            var obj = Group(p, name, x, y, w, h);
             var img = obj.AddComponent<Image>();
             img.sprite = sp;
-            img.preserveAspect = true;
+            img.type = sp != null ? Image.Type.Sliced : Image.Type.Simple;
+            img.color = color;
             img.raycastTarget = false;
-            SetRect(img.rectTransform, aMin, aMax, pivot, pos, size);
             return img;
         }
 
-        private Text CreateText(Transform parent, string name, string content, int fontSize, bool bold, TextAnchor align, Color color)
+        private static Image Picture(Transform p, string name, Sprite sp, float x, float y, float w, float h)
         {
-            var obj = new GameObject(name);
-            obj.transform.SetParent(parent, false);
-            var txt = obj.AddComponent<Text>();
-            txt.font = bold ? uiFontBold : uiFontRegular;
-            txt.fontStyle = bold ? FontStyle.Bold : FontStyle.Normal;
+            var img = Box(p, name, sp, Color.white, x, y, w, h);
+            img.type = Image.Type.Simple;
+            img.preserveAspect = true;
+            return img;
+        }
+
+        private static StitchBorder Stitches(Transform p, float x, float y, float w, float h, float radius, float thickness, Color color)
+        {
+            var s = Group(p, "Stitches", x, y, w, h).AddComponent<StitchBorder>();
+            s.radius = radius;
+            s.thickness = thickness;
+            s.color = color;
+            s.raycastTarget = false;
+            return s;
+        }
+
+        private static void DashedLine(Transform p, float x, float y, float w)
+        {
+            for (float dx = 0f; dx < w - 1f; dx += 8f)
+            {
+                Box(p, "Dash", null, ColPaperLine, x + dx, y, Mathf.Min(5f, w - dx), 1.5f);
+            }
+        }
+
+        private Text Label(Transform p, string name, string content, int size, TextAnchor align, Color color, float x, float y, float w, float h, bool title = false)
+        {
+            var txt = Group(p, name, x, y, w, h).AddComponent<Text>();
+            txt.font = title ? titleFont : bodyFont;
+            txt.fontStyle = title ? titleStyle : FontStyle.Bold;
             txt.text = content;
-            txt.fontSize = fontSize;
+            txt.fontSize = size;
             txt.alignment = align;
             txt.color = color;
+            txt.horizontalOverflow = HorizontalWrapMode.Overflow;
+            txt.verticalOverflow = VerticalWrapMode.Overflow;
             txt.raycastTarget = false;
             return txt;
         }
 
-        private Button CreateButton(Transform parent, string name, string label, Color bgColor, Color txtColor, int fontSize, UnityEngine.Events.UnityAction onClick)
+        private Text Paragraph(Transform p, string name, Color color, float x, float y, float w, float h)
         {
-            var obj = new GameObject(name);
-            obj.transform.SetParent(parent, false);
-            var img = obj.AddComponent<Image>();
-            img.sprite = spBtnBg;
-            img.type = Image.Type.Sliced;
-            img.color = bgColor;
-            var btn = obj.AddComponent<Button>();
+            var txt = Label(p, name, "", 16, TextAnchor.UpperLeft, color, x, y, w, h);
+            Fit(txt, 12);
+            return txt;
+        }
+
+        /// <summary>Yazı kutusuna sığmazsa en az minSize'a kadar küçülür.</summary>
+        private static void Fit(Text t, int minSize)
+        {
+            t.resizeTextForBestFit = true;
+            t.resizeTextMinSize = minSize;
+            t.resizeTextMaxSize = t.fontSize;
+            t.horizontalOverflow = HorizontalWrapMode.Wrap;
+            t.verticalOverflow = VerticalWrapMode.Truncate;
+        }
+
+        private static Button MakeButton(Image img, UnityEngine.Events.UnityAction onClick)
+        {
+            img.raycastTarget = true;
+            var btn = img.gameObject.AddComponent<Button>();
             btn.targetGraphic = img;
+            var colors = btn.colors;
+            colors.disabledColor = Color.white; // kapalı düğmenin rengini StyleSlab verir
+            btn.colors = colors;
+            btn.navigation = new Navigation { mode = Navigation.Mode.None };
             btn.onClick.AddListener(onClick);
-            var txt = CreateText(obj.transform, "Label", label, fontSize, true, TextAnchor.MiddleCenter, txtColor);
-            Stretch(txt.rectTransform, Vector2.zero, Vector2.zero);
             return btn;
         }
 
-        private static void SetRect(RectTransform rt, Vector2 aMin, Vector2 aMax, Vector2 pivot, Vector2 pos, Vector2 size)
+        private SlabButton CreateSlab(Transform p, string name, float x, float y, float w, float h, int radius, float depth, int labelSize, int priceSize, UnityEngine.Events.UnityAction onClick)
         {
-            rt.anchorMin = aMin; rt.anchorMax = aMax; rt.pivot = pivot;
-            rt.anchoredPosition = pos; rt.sizeDelta = size;
+            var s = new SlabButton();
+            s.Edge = Box(p, name + "Edge", ShopArt.Round(radius), Color.black, x, y + depth, w, h);
+            s.Face = Box(p, name, ShopArt.Round(radius), Color.white, x, y, w, h);
+            s.Button = MakeButton(s.Face, onClick);
+            s.Label = Label(s.Face.transform, "Label", "", labelSize, TextAnchor.MiddleCenter, Color.white, 0f, 0f, w, h);
+            s.Divider = Box(s.Face.transform, "Divider", null, Color.white, 0f, 0f, 2f, h * 0.45f);
+            s.Coin = Picture(s.Face.transform, "Coin", LoadIcon("UI/Icons/icon_coin"), 0f, 0f, priceSize + 4f, priceSize + 4f);
+            s.Price = Label(s.Face.transform, "Price", "", priceSize, TextAnchor.MiddleLeft, Color.white, 0f, 0f, 100f, h, true);
+            return s;
         }
 
-        private static void Stretch(RectTransform rt, Vector2 offsetMin, Vector2 offsetMax)
+        private static void StyleSlab(SlabButton s, Color face, Color edge, Color text)
         {
-            rt.anchorMin = Vector2.zero; rt.anchorMax = Vector2.one;
-            rt.offsetMin = offsetMin; rt.offsetMax = offsetMax;
+            s.Face.color = face;
+            s.Edge.color = edge;
+            s.Label.color = s.Price.color = text;
+            s.Divider.color = new Color(text.r, text.g, text.b, 0.4f);
+        }
+
+        /// <summary>Yazıyı ve varsa fiyatı düğmenin ortasına dizer.</summary>
+        private static void SetSlabText(SlabButton s, string label, string price)
+        {
+            bool priced = price != null;
+            s.Label.text = label;
+            s.Divider.gameObject.SetActive(priced);
+            s.Coin.gameObject.SetActive(priced);
+            s.Price.gameObject.SetActive(priced);
+
+            Vector2 size = s.Face.rectTransform.sizeDelta;
+            if (!priced)
+            {
+                Place(s.Label.rectTransform, 0f, 0f, size.x, size.y);
+                return;
+            }
+
+            s.Price.text = price;
+            const float gap = 12f;
+            float lw = Mathf.Ceil(s.Label.preferredWidth), pw = Mathf.Ceil(s.Price.preferredWidth);
+            float coin = s.Coin.rectTransform.sizeDelta.x, div = s.Divider.rectTransform.sizeDelta.y;
+            float x = (size.x - (lw + gap + 2f + gap + coin + 6f + pw)) * 0.5f;
+            Place(s.Label.rectTransform, x, 0f, lw, size.y);
+            x += lw + gap;
+            Place(s.Divider.rectTransform, x, (size.y - div) * 0.5f, 2f, div);
+            x += 2f + gap;
+            Place(s.Coin.rectTransform, x, (size.y - coin) * 0.5f, coin, coin);
+            x += coin + 6f;
+            Place(s.Price.rectTransform, x, 0f, pw + 4f, size.y);
+        }
+
+        private RectTransform CreateBanner(Transform p, string name, Vector2 anchor, Vector2 pos, float height, int fontSize, Color textColor, out Text text)
+        {
+            var ring = Box(p, name, ShopArt.Round(18), ColPiping, 0f, 0f, 540f, height);
+            var rt = ring.rectTransform;
+            rt.anchorMin = rt.anchorMax = rt.pivot = anchor;
+            rt.anchoredPosition = pos;
+
+            var fill = Box(ring.transform, "Fill", ShopArt.Round(16), ColPanel, 0f, 0f, 0f, 0f);
+            Stretch(fill.rectTransform, 2f);
+            text = Label(ring.transform, "Text", "", fontSize, TextAnchor.MiddleCenter, textColor, 0f, 0f, 0f, 0f);
+            Stretch(text.rectTransform, 0f);
+            ring.gameObject.SetActive(false);
+            return rt;
         }
     }
 }
