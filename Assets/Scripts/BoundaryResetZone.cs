@@ -125,20 +125,18 @@ namespace GolfPrototype
         }
 
         /// <summary>
-        /// Returns true when the player is swimming inside the underground cave throat tunnel
-        /// (X: 68..128, Z: -32.5..-17.0, Y <= 6.1m) or exploring the shifted outside-fence cathedral hall
-        /// (X: 120..165, Z: -43.5..+19.0, Y <= 17.5m). Inside the cave, the watertight Cave_Shell collider
-        /// keeps the player safely enclosed while surface players above the tunnel (Y > 6.1m) stay fenced in!
+        /// Exempt the underground passage, flared portal and circular hall from fence resets.
+        /// The lower tunnel height limit keeps the course fence active above the entrance.
         /// </summary>
         public static bool IsInsideCavePassageOrHall(Vector3 pos)
         {
             bool inThroatTunnel = pos.x >= 68.0f && pos.x <= 128.0f &&
                                   pos.z >= -32.5f && pos.z <= -17.0f &&
                                   pos.y <= 6.1f;
-            bool inShiftedCathedral = pos.x >= 120.0f && pos.x <= 165.0f &&
-                                      pos.z >= -43.5f && pos.z <= 19.0f &&
-                                      pos.y <= 17.5f;
-            return inThroatTunnel || inShiftedCathedral;
+            Vector2 hallOffset = new Vector2(pos.x, pos.z) - CaveHall.Center;
+            bool inHall = hallOffset.sqrMagnitude <= 21f * 21f && pos.y <= 15f;
+            bool inPortal = pos.x >= 120f && pos.x <= 132f && Mathf.Abs(hallOffset.y) <= 6.5f && pos.y <= 10f;
+            return inThroatTunnel || inPortal || inHall;
         }
 
         public bool EnforceInsideFence(Transform t, CharacterController cc, float margin)
@@ -146,8 +144,7 @@ namespace GolfPrototype
             if (boundaryPolygonXZ == null || boundaryPolygonXZ.Length < 3 || t == null) return false;
 
             Vector3 pos = t.position;
-            // Allow the player (NOT golf carts!) to swim freely through the underwater cave throat tunnel
-            // into the shifted outside-fence cathedral cave hall!
+            // Only players can travel through the cave beyond the course fence.
             if (t.GetComponent<GolfCartController>() == null && IsInsideCavePassageOrHall(pos))
             {
                 return false;

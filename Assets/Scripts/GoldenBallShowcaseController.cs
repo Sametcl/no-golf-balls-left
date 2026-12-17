@@ -7,7 +7,7 @@ namespace GolfPrototype
     /// Interactive mystical fog-filled Glass Dome Showcase holding a gleaming Golden Golf Ball:
     /// - Closed state: dense swirling mist inside the glass dome conceals the Golden Ball (SphereCollider disabled).
     /// - Player aims at / approaches the dome and presses [E] -> calls OpenDome():
-    ///   1) GlassDome smoothly levitates +1.8 units upward (SmoothStep) and gently fades out near the apex.
+    ///   1) GlassDome smoothly levitates +1.8 units upward (SmoothStep) and remains visible above the ball.
     ///   2) DomeFogParticles stops emitting (StopEmitting) while live mist puffs billow outward and fade over ~1.8s.
     ///   3) Warm golden Point Light fades in dramatically around the revealed Golden Golf Ball.
     ///   4) After 1.0s delay, GoldenBall's SphereCollider activates so the player can collect it with [E]!
@@ -27,7 +27,8 @@ namespace GolfPrototype
         [Header("Dome Opening Animation")]
         public float domeRiseHeight = 1.8f;
         public float domeRiseDuration = 1.85f;
-        public bool fadeDomeOnRise = true;
+        // Retained for older serialized scenes; opening now always keeps the dome visible.
+        [HideInInspector] public bool fadeDomeOnRise = false;
         public float fogDisperseDuration = 1.80f;
         public float ballUnlockDelay = 1.0f;
 
@@ -38,6 +39,7 @@ namespace GolfPrototype
         [Header("Interaction & Reward")]
         public float interactRange = 4.8f;
         public int goldenBallCoinBonus = 250;
+        public Key domeOpenKey = Key.E;
 
         public bool IsOpened { get; private set; }
         public bool IsBallCollectible { get; private set; }
@@ -50,8 +52,6 @@ namespace GolfPrototype
         private bool drivingHudPrompt;
         private float collectedFadeTimer;
 
-        private Material domeRuntimeMat;
-        private Color domeBaseColor = new Color(0.82f, 0.94f, 1.00f, 0.22f);
         private ParticleSystem.Particle[] fogBuffer;
         private Vector3[] fogStartVel;
         private float[] fogStartSize;
@@ -63,6 +63,7 @@ namespace GolfPrototype
 
         private void Awake()
         {
+            fadeDomeOnRise = false;
             if (glassDome != null)
             {
                 domeClosedLocalPos = glassDome.localPosition;
@@ -85,15 +86,6 @@ namespace GolfPrototype
             }
         }
 
-        private void OnDestroy()
-        {
-            if (domeRuntimeMat != null)
-            {
-                Destroy(domeRuntimeMat);
-                domeRuntimeMat = null;
-            }
-        }
-
         /// <summary>
         /// Triggers the dramatic showcase opening: lifts GlassDome +1.8 units, disperses interior fog over 1.8s,
         /// illuminates the Golden Golf Ball with warm golden light, and unlocks pickup after 1.0s!
@@ -111,15 +103,9 @@ namespace GolfPrototype
                 glassDomeCollider.enabled = false;
             }
 
-            // Instance dome material for smooth per-instance transparency fade without mutating shared asset
-            if (fadeDomeOnRise && glassDomeRenderer != null)
-            {
-                domeRuntimeMat = glassDomeRenderer.material;
-                if (domeRuntimeMat.HasProperty("_BaseColor"))
-                {
-                    domeBaseColor = domeRuntimeMat.GetColor("_BaseColor");
-                }
-            }
+            // Keep the raised glass visible; only its collider stops blocking access to the ball.
+            if (glassDome != null) glassDome.gameObject.SetActive(true);
+            if (glassDomeRenderer != null) glassDomeRenderer.enabled = true;
 
             // Stop emitting new mist & capture all live fog puffs for smooth outward expansion + fade out!
             if (domeFogParticles != null)
@@ -233,29 +219,13 @@ namespace GolfPrototype
         {
             openElapsed += dt;
 
-            // a) Smooth upward dome elevation (+1.8 units via SmoothStep) + optional soft fade near apex
+            // a) Smooth upward dome elevation; the glass stays visible at the final height.
             if (glassDome != null)
             {
                 float riseT = Mathf.Clamp01(openElapsed / Mathf.Max(0.05f, domeRiseDuration));
                 float eased = Mathf.SmoothStep(0f, 1f, riseT);
                 glassDome.localPosition = domeClosedLocalPos + Vector3.up * (domeRiseHeight * eased);
 
-                if (fadeDomeOnRise && domeRuntimeMat != null && domeRuntimeMat.HasProperty("_BaseColor"))
-                {
-                    // Stay clearly visible during lift, then softly vanish across the last 45% of the ascent
-                    float alphaFade = 1f - Mathf.SmoothStep(0.50f, 1.0f, riseT);
-                    Color c = domeBaseColor;
-                    c.a = domeBaseColor.a * alphaFade;
-                    domeRuntimeMat.SetColor("_BaseColor", c);
-                    if (domeRuntimeMat.HasProperty("_Smoothness"))
-                    {
-                        domeRuntimeMat.SetFloat("_Smoothness", 0.92f * alphaFade);
-                    }
-                    if (riseT >= 1.0f && glassDome.gameObject.activeSelf)
-                    {
-                        glassDome.gameObject.SetActive(false);
-                    }
-                }
             }
 
             // b) Outward fog billow & smooth alpha fade out over ~1.8 seconds
@@ -371,8 +341,8 @@ namespace GolfPrototype
             if (targetingDome)
             {
                 drivingHudPrompt = true;
-                GolfGameHUD.Instance?.SetBallPickupPrompt(true, "E", "FANUSU AÇ", false);
-                if (kb != null && kb.eKey.wasPressedThisFrame)
+                GolfGameHUD.Instance?.SetBallPickupPrompt(true, domeOpenKey.ToString(), "FANUSU AÇ", false);
+                if (kb != null && kb[domeOpenKey].wasPressedThisFrame)
                 {
                     OpenDome();
                     ClearHudPromptIfOwned();

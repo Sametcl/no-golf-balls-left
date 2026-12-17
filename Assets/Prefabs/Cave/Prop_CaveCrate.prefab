@@ -12,7 +12,7 @@ GameObject:
   - component: {fileID: 165201841138066403}
   - component: {fileID: 6580151730413292654}
   - component: {fileID: 7978885683640114446}
-  m_Layer: 0
+  m_Layer: 10
   m_Name: Prop_CaveCrate
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -41,7 +41,7 @@ MeshFilter:
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 5042785764459114127}
-  m_Mesh: {fileID: 1806177765443314398, guid: 87166d6aef7c0c344bc82b74e9736671, type: 3}
+  m_Mesh: {fileID: 5988705655271989855, guid: 3bdc00b58065ffc46b73522e3265d899, type: 3}
 --- !u!23 &6580151730413292654
 MeshRenderer:
   m_ObjectHideFlags: 0
@@ -67,8 +67,8 @@ MeshRenderer:
   m_RenderingLayerMask: 1
   m_RendererPriority: 0
   m_Materials:
-  - {fileID: 2100000, guid: a7ca571586c253543a7202579606158b, type: 2}
-  - {fileID: 2100000, guid: fae86d1dd79fee247a4a1805ac51b58c, type: 2}
+  - {fileID: 2100000, guid: 47fc3fedf585fee478dbf784f53ea6c0, type: 2}
+  - {fileID: 2100000, guid: f35580a33a5ade4419a0795d5c072f38, type: 2}
   m_StaticBatchInfo:
     firstSubMesh: 0
     subMeshCount: 0

@@ -5087,7 +5087,7 @@ MonoBehaviour:
   m_Enabled: 1
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: 72f14b6ff3b81144a8ed056eb63be9e6, type: 3}
-  m_Name: 
+  m_Name:
   m_EditorClassIdentifier: Assembly-CSharp::GolfPrototype.GoldenBallShowcaseController
   glassDome: {fileID: 6336235183744101362}
   glassDomeCollider: {fileID: 9051742586174928782}
@@ -5098,13 +5098,14 @@ MonoBehaviour:
   goldenBallLight: {fileID: 2591664975430663303}
   domeRiseHeight: 1.8
   domeRiseDuration: 1.85
-  fadeDomeOnRise: 1
+  fadeDomeOnRise: 0
   fogDisperseDuration: 1.8
   ballUnlockDelay: 1
   targetGoldLightIntensity: 6.5
   ballSpinSpeed: 34
   interactRange: 4.8
   goldenBallCoinBonus: 250
+  domeOpenKey: 19
 --- !u!1 &4082040210336020596
 GameObject:
   m_ObjectHideFlags: 0

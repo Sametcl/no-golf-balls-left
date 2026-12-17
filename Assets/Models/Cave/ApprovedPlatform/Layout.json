@@ -1,0 +1,16 @@
+{
+  "approved_source": "C:\\GolfBall\\CustomMap\\Golf_Magara_Platformu_DogalKaide.blend",
+  "source_sha256": "9e0a4e6687517d3baa3a70fc55c5130f88f4da76c1c940d1ad0381a7eb7980a3",
+  "source_unchanged": true,
+  "uniform_scale": 0.7920301803924169,
+  "base_world_y": 3.045,
+  "source_pedestal_top": 2.1593523025512695,
+  "showcase_world_y": 4.7552721937204625,
+  "triangles": {
+    "ApprovedPlatform_Stone": 15684,
+    "ApprovedPlatform_Plants": 2920,
+    "ApprovedPlatform_Collider": 3560
+  },
+  "albedo_size": 4096,
+  "normal_mask_size": 2048
+}

@@ -20,7 +20,7 @@ using HardArtcore.ShoreLine;
 /// - Non-global BoxCollider Local Volume strictly bounded to cave interior (Bloom ~1.0/0.35 + cool slate-blue grade)
 ///   so outdoor golf course colors and lighting stay 100% untouched.
 /// </summary>
-public static class CaveAtmosphereBuilder
+public static partial class CaveAtmosphereBuilder
 {
     public const string CaveModelsFolder      = "Assets/Models/Cave";
     public const string CavePrefabsFolder     = "Assets/Prefabs/Cave";
@@ -34,7 +34,7 @@ public static class CaveAtmosphereBuilder
     // Exact verified world placement fitting 100% beneath Ground_Fairway_Rough_Greens (min 1.55m clearance, 0 poke-through!)
     // and aligning seamlessly inside Cave_Rock_Entrance_Stylized (X = 68..73, Z = -29..-20).
     public static readonly Vector3 CaveShellWorldOrigin = new Vector3(71.5f, 0.0f, -24.5f);
-    public const float CaveWaterSurfaceY = 3.24f;
+    public const float CaveWaterSurfaceY = CaveHall.WaterLevel;
 
     private struct CaveMaterialSet
     {
@@ -141,19 +141,23 @@ public static class CaveAtmosphereBuilder
             DisableLegacyCaveInterior(mapInstance);
         }
 
-        // 1) Create / update CaveTriplanar_URP & stylized prop materials + ensure URP SSAO is active
         EnsureRendererSSAO();
-        CaveMaterialSet mats = BuildOrLoadCaveMaterials(mapInstance);
-
-        // 1b) Apply the EXACT SAME unified stylized river-stone triplanar material across the outdoor
-        //     golf course riverbed & wet riverbanks (leaves River_Water_Surface 100% untouched!)
-        if (mapInstance != null)
+        // Keep the authored prefabs and their renderer/collider settings on layout rebuilds.
+        var prefabs = new CavePrefabSet
         {
-            ApplyUnifiedRiverbedMaterialToMap(mapInstance, mats.RiverbedGravel);
+            CaveShell = LoadCavePrefab("Cave_Shell"),
+            CaveOuterBlocker = LoadCavePrefab("Cave_Outer_Blocker"),
+            Stalactite = LoadCavePrefab("Prop_Stalactite")
+        };
+        var gravel = AssetDatabase.LoadAssetAtPath<Material>($"{CaveMaterialsFolder}/Mat_Cave_RiverbedGravel.mat");
+        if (prefabs.CaveShell == null || prefabs.CaveOuterBlocker == null || prefabs.Stalactite == null || gravel == null)
+        {
+            // Preserve the original bootstrap path for projects without imported cave assets.
+            var materials = BuildOrLoadCaveMaterials(mapInstance);
+            prefabs = BuildOrUpdateCavePrefabs(materials);
+            gravel = materials.RiverbedGravel;
         }
-
-        // 2) Ensure reusable Prefabs in Assets/Prefabs/Cave/ (loads Assets/Models/Cave/*.fbx or clean placeholder fallback)
-        CavePrefabSet prefabs = BuildOrUpdateCavePrefabs(mats);
+        if (mapInstance != null) ApplyUnifiedRiverbedMaterialToMap(mapInstance, gravel);
 
         // 3) Create clean hierarchy under Cave_Root
         var caveRoot = new GameObject("Cave_Root");
@@ -164,7 +168,7 @@ public static class CaveAtmosphereBuilder
         var trigRoot = CreateChildFolder(caveRoot.transform, "Triggers");
 
         // 4) Architecture: Instantiate Cave_Shell (100% CLOSED rock ceiling, ZERO hole!) + riverbed mouth seal apron
-        MeshCollider shellCol = BuildArchitecture(archRoot, prefabs, mats);
+        MeshCollider shellCol = BuildArchitecture(archRoot, prefabs);
         Physics.SyncTransforms();
 
         // 5) Water: Edge-stitched cave water extension sharing the EXACT SAME ShoreLine Material, Tag, Layer (4 Water),
@@ -172,7 +176,8 @@ public static class CaveAtmosphereBuilder
         BuildCaveWater(waterRoot, mapInstance);
 
         // 6) Props + Lighting: Reference-faithful low-poly layout snapped flush to Cave_Shell floor/ceiling via Raycast!
-        BuildCavePropsAndLighting(propsRoot, lightRoot, prefabs, mats, shellCol);
+        BuildTunnelPropsAndLighting(propsRoot, lightRoot, prefabs, shellCol);
+        BuildCircularHall(propsRoot, lightRoot, shellCol);
 
         // 6b) Subtle low-cost 3D drifting cave mist wisps hovering softly over lagoon, pillars & entrance tunnel!
         BuildCaveAmbientMist(lightRoot);
@@ -1078,7 +1083,7 @@ public static class CaveAtmosphereBuilder
     // =========================================================================
     // 3. ARCHITECTURE (Watertight Closed-Ceiling Cave_Shell + Solid Outer Blocker + Mouth Apron)
     // =========================================================================
-    private static MeshCollider BuildArchitecture(Transform archRoot, CavePrefabSet prefabs, CaveMaterialSet mats)
+    private static MeshCollider BuildArchitecture(Transform archRoot, CavePrefabSet prefabs)
     {
         var shellObj = (GameObject)PrefabUtility.InstantiatePrefab(prefabs.CaveShell, archRoot);
         shellObj.name = "Cave_Shell";
@@ -1146,34 +1151,12 @@ public static class CaveAtmosphereBuilder
             size:   new Vector3(66.0f,  1.00f,  18.0f),
             yawDeg: 0f, layer: 10);
 
-        // 2) Continuous underwater safety floor 0.18m beneath ENTIRE shifted cathedral lakebed (top Y = +0.02m vs bed +0.20m!)
-        AddSafetyBox(safetyFloorRoot.transform, "SafetyFloor_CathedralLakebed",
-            center: new Vector3(143.5f, -0.48f, -12.0f),
-            size:   new Vector3(44.0f,   1.00f,  64.0f),
-            yawDeg: 0f, layer: 10);
-
-        // 3) Elevated dry-path safety backup slabs (~0.22m strictly inside dry dirt footprint — never interferes with diving!)
-        Vector2 promXZ = HallToUnityXZ(-0.5f, -1.2f);
-        AddSafetyBox(safetyFloorRoot.transform, "SafetyFloor_Promontory",
-            center: new Vector3(promXZ.x, 3.65f, promXZ.y),
-            size:   new Vector3(8.0f, 0.80f, 6.0f),
-            yawDeg: -18f, layer: 10);
-
-        Vector2 leftXZ = HallToUnityXZ(-10.4f, 10.5f);
-        AddSafetyBox(safetyFloorRoot.transform, "SafetyFloor_LeftTrail",
-            center: new Vector3(leftXZ.x, 3.30f, leftXZ.y),
-            size:   new Vector3(5.6f, 0.70f, 19.0f),
-            yawDeg: -18f, layer: 10);
-
-        Vector2 rightXZ = HallToUnityXZ(+22.5f, 18.0f);
-        AddSafetyBox(safetyFloorRoot.transform, "SafetyFloor_RightTrail",
-            center: new Vector3(rightXZ.x, 3.30f, rightXZ.y),
-            size:   new Vector3(14.0f, 0.70f, 15.0f),
-            yawDeg: -18f, layer: 10);
+        AddSafetyBox(safetyFloorRoot.transform, "SafetyFloor_HallLakebed",
+            new Vector3(CaveHall.Center.x, -0.48f, CaveHall.Center.y), new Vector3(42f, 1f, 42f), 0f, 10);
 
         // ---------------------------------------------------------------------
         // INVISIBLE OUTER CONTAINMENT WALL COLLIDERS (Cave_SafetyWalls)
-        // Wraps outside the tunnel flanks & shifted cathedral perimeter so diving/swimming can NEVER clip out of bounds!
+        // Backup walls protect the tunnel flanks. The room uses its continuous rock MeshCollider.
         // ---------------------------------------------------------------------
         var safetyWallsRoot = new GameObject("Cave_SafetyWalls");
         safetyWallsRoot.transform.SetParent(archRoot, false);
@@ -1187,24 +1170,6 @@ public static class CaveAtmosphereBuilder
         AddSafetyBox(safetyWallsRoot.transform, "SafetyWall_TunnelSouth",
             center: new Vector3(95.5f, 2.5f, -32.6f),
             size:   new Vector3(52.0f, 13.0f, 1.8f),
-            yawDeg: 0f, layer: 0);
-
-        // Shifted Cathedral 4-sided outer backup containment walls (strictly OUTSIDE Cave_Shell perimeter!)
-        AddSafetyBox(safetyWallsRoot.transform, "SafetyWall_CathedralEast",
-            center: new Vector3(165.0f, 7.0f, -12.5f),
-            size:   new Vector3(2.0f, 24.0f, 68.0f),
-            yawDeg: 0f, layer: 0);
-        AddSafetyBox(safetyWallsRoot.transform, "SafetyWall_CathedralSouth",
-            center: new Vector3(144.5f, 7.0f, -44.2f),
-            size:   new Vector3(46.0f, 24.0f, 2.0f),
-            yawDeg: 0f, layer: 0);
-        AddSafetyBox(safetyWallsRoot.transform, "SafetyWall_CathedralNorth",
-            center: new Vector3(144.5f, 7.0f, +19.2f),
-            size:   new Vector3(46.0f, 24.0f, 2.0f),
-            yawDeg: 0f, layer: 0);
-        AddSafetyBox(safetyWallsRoot.transform, "SafetyWall_CathedralWestNorth",
-            center: new Vector3(121.0f, 7.0f, +1.5f),
-            size:   new Vector3(2.0f, 24.0f, 38.0f),
             yawDeg: 0f, layer: 0);
 
         return shellCol;
@@ -1327,418 +1292,10 @@ public static class CaveAtmosphereBuilder
     }
 
     // =========================================================================
-    // SHIFTED 1:1 CATHEDRAL FRAME (OUTSIDE THE WOODEN FENCE — Matches build_cave_models.py!)
-    //   Main Cathedral Hall shifted rigidly +54.0m EAST (+X) outside X=110.5 fence!
-    //   Origin (R=0, F=0) = Character foreground overlook promontory @ Unity (156.0, -26.8)
-    //   +F = Forward across turquoise lake toward Throat Tunnel Arch & Back-Right Crystal Cove
-    //   +R = Screen-Right (when standing at promontory looking out across the cathedral hall!)
-    //   Every single interior prop, lake, lantern, pillar, dock, crate & light stays 100% intact!
-    // =========================================================================
-    private const float HallShiftX = 54.0f;
-    private static readonly Vector2 HallOriginXZ = new Vector2(102.0f + HallShiftX, -26.8f); // (156.0, -26.8)
-    private const float HallAngleRad = 18.0f * Mathf.Deg2Rad;
-    private static readonly Vector2 HallFDir = new Vector2(-Mathf.Cos(HallAngleRad),  Mathf.Sin(HallAngleRad)); // (-0.9511, +0.3090)
-    private static readonly Vector2 HallRDir = new Vector2( Mathf.Sin(HallAngleRad),  Mathf.Cos(HallAngleRad)); // (+0.3090, +0.9511)
-
-    private static Vector2 HallToUnityXZ(float r, float f)
+    private static void BuildTunnelPropsAndLighting(Transform propsRoot, Transform lightRoot,
+        CavePrefabSet prefabs, MeshCollider shellCol)
     {
-        return HallOriginXZ + HallFDir * f + HallRDir * r;
-    }
-
-    // Exact Unity Y-yaw so a prop whose forward feature extends along local -X points toward dirXZ!
-    private static float YawForLocalNegX(Vector2 dirXZ)
-    {
-        return Mathf.Atan2(dirXZ.y, -dirXZ.x) * Mathf.Rad2Deg;
-    }
-
-    // Exact water elevation across shifted cathedral hall (matches 0.000m-welded Cave_Water_Extension @ Y=3.085m!)
-    private static float WaterYAtHall(float f)
-    {
-        return 3.09f;
-    }
-
-    // =========================================================================
-    // 5. 1:1 REFERENCE PROPS + LIGHTING (Matches media_1797322745150_3042980b.jpg!)
-    // =========================================================================
-    private static void BuildCavePropsAndLighting(
-        Transform propsRoot,
-        Transform lightRoot,
-        CavePrefabSet prefabs,
-        CaveMaterialSet mats,
-        MeshCollider shellCol)
-    {
-        bool TryFloor(float wx, float wz, out Vector3 hitPos)
-        {
-            if (shellCol != null && shellCol.Raycast(new Ray(new Vector3(wx, 10.5f, wz), Vector3.down), out RaycastHit hit, 15f))
-            {
-                hitPos = hit.point;
-                return true;
-            }
-            hitPos = new Vector3(wx, 3.9f, wz);
-            return false;
-        }
-
-        bool TryCeiling(float wx, float wz, out Vector3 hitPos)
-        {
-            if (shellCol != null && shellCol.Raycast(new Ray(new Vector3(wx, 5.2f, wz), Vector3.up), out RaycastHit hit, 18f))
-            {
-                hitPos = hit.point;
-                return true;
-            }
-            hitPos = new Vector3(wx, 14.5f, wz);
-            return false;
-        }
-
-        var propFlags = StaticEditorFlags.OccludeeStatic;
-
-        // ---------------------------------------------------------------------
-        // A) 5 WARM WOODEN LANTERN POSTS AT USER'S EXACT 5 RED-MARKED PERIMETER LOCATIONS!
-        //    - NO other lantern posts anywhere else in the cave!
-        //    - ALL Point Lights are shadowless (LightShadows.None) -> ZERO Shadow Atlas warning!
-        //    - ONLY 2 foreground corner lanterns cast a downward 256px Spot shadow (2 maps total -> 60+ FPS!).
-        // ---------------------------------------------------------------------
-        var lanternSpecs = new (float r, float f, Vector2 aimLocalRF, bool heroSpotShadow)[]
-        {
-            ( -9.8f,  0.4f, new Vector2(+1.00f, +0.35f), true),   // Mark #1: Bottom-Left foreground walkway bend
-            (-11.2f, 12.6f, new Vector2(+1.00f,  0.00f), false),  // Mark #2: Mid-Left outer bank right beside wooden stairs
-            ( +5.2f, 27.6f, new Vector2(-0.25f, -1.00f), false),  // Mark #3: Far-Center shoreline right behind blue lake crystal
-            (+21.5f, 29.6f, new Vector2(-0.20f, -1.00f), false),  // Mark #4: Far Back-Right shoreline between blue bay crystal & Stone Throne
-            (+22.2f, 11.2f, new Vector2(-0.95f, +0.30f), true),   // Mark #5: Lower-Right foreground dry shore corner
-        };
-
-        for (int i = 0; i < lanternSpecs.Length; i++)
-        {
-            var spec = lanternSpecs[i];
-            Vector2 p = HallToUnityXZ(spec.r, spec.f);
-            if (!TryFloor(p.x, p.y, out Vector3 fp)) continue;
-            if (fp.y < 3.45f) fp.y = 3.88f;
-
-            Vector2 worldAim = (HallRDir * spec.aimLocalRF.x + HallFDir * spec.aimLocalRF.y).normalized;
-            float yaw = YawForLocalNegX(worldAim);
-
-            var inst = InstantiateProp(prefabs.LanternPost, $"Prop_LanternPost_{i + 1:00}", propsRoot,
-                fp + new Vector3(0f, -0.05f, 0f), Quaternion.Euler(0f, yaw, 0f), Vector3.one, propFlags);
-
-            Vector3 bulbWorldPos = inst.transform.TransformPoint(new Vector3(-0.72f, 2.55f, 0f));
-            // Cozy warm amber #FFA84D lantern pools carving dramatic moody light through cool slate-blue cavern mist!
-            CreatePointLight(lightRoot, $"Light_Lantern_{i + 1:00}", bulbWorldPos,
-                color: new Color(1.00f, 0.68f, 0.32f),
-                intensity: 16.5f,
-                range: 18.0f);
-
-            if (spec.heroSpotShadow)
-            {
-                CreateHeroSpotShadowLight(lightRoot, $"Light_LanternShadowSpot_{i + 1:00}",
-                    bulbWorldPos + new Vector3(0f, 0.05f, 0f),
-                    color: new Color(1.00f, 0.70f, 0.34f),
-                    intensity: 4.8f,
-                    range: 10.2f,
-                    spotAngle: 110f);
-            }
-
-            // Lush small low-poly bushes & arched grass/fern tufts nestled organically around EVERY lantern tower base!
-            // Grounded via TryFloor & strictly skipping water so foliage hugs dry dirt around the stone/wood tower foot!
-            float baseSeedAng = (i * 53.0f + yaw) * Mathf.Deg2Rad;
-            var bushOffsets = new (float angOff, float dist, float sx, float sy)[]
-            {
-                (0.55f, 0.44f, 0.88f, 0.80f),
-                (2.65f, 0.48f, 0.74f, 0.68f),
-                (4.55f, 0.42f, 0.66f, 0.62f),
-            };
-            for (int bi = 0; bi < bushOffsets.Length; bi++)
-            {
-                var bo = bushOffsets[bi];
-                float a = baseSeedAng + bo.angOff;
-                float bx = fp.x + Mathf.Cos(a) * bo.dist;
-                float bz = fp.z + Mathf.Sin(a) * bo.dist;
-                if (!TryFloor(bx, bz, out Vector3 bfp) || bfp.y < 3.42f) continue;
-                InstantiateProp(prefabs.CaveBush, $"Prop_LanternBush_{i + 1:00}_{bi + 1}", propsRoot,
-                    bfp + new Vector3(0f, -0.02f, 0f),
-                    Quaternion.Euler(0f, (a * Mathf.Rad2Deg) + bi * 70f, 0f),
-                    new Vector3(bo.sx, bo.sy, bo.sx),
-                    propFlags);
-            }
-
-            var tuftOffsets = new (float angOff, float dist, float sc)[]
-            {
-                (1.55f, 0.46f, 1.05f),
-                (3.55f, 0.50f, 0.92f),
-                (5.45f, 0.44f, 0.98f),
-            };
-            for (int ti = 0; ti < tuftOffsets.Length; ti++)
-            {
-                var to = tuftOffsets[ti];
-                float a = baseSeedAng + to.angOff;
-                float tx = fp.x + Mathf.Cos(a) * to.dist;
-                float tz = fp.z + Mathf.Sin(a) * to.dist;
-                if (!TryFloor(tx, tz, out Vector3 tfp) || tfp.y < 3.42f) continue;
-                InstantiateProp(prefabs.CaveGrassTuft, $"Prop_LanternGrass_{i + 1:00}_{ti + 1}", propsRoot,
-                    tfp + new Vector3(0f, -0.01f, 0f),
-                    Quaternion.Euler(0f, (a * Mathf.Rad2Deg) + ti * 110f, 0f),
-                    Vector3.one * to.sc,
-                    propFlags);
-            }
-        }
-
-        // ---------------------------------------------------------------------
-        // B) 6 SLENDER FLOOR-TO-CEILING CAVERN PILLARS (3 Main Hall + 3 NEW Framing Expanded Back-Right Hall!)
-        // ---------------------------------------------------------------------
-        var pillarSpecs = new (float r, float f, float scaleXZ, float yaw)[]
-        {
-            ( -2.6f, 18.2f, 0.60f,  25f),  // Center-Left tall lake column (with blue crystal at base!)
-            ( +3.0f, 25.4f, 0.54f, 155f),  // Far-Center-Right framing column in deep bay
-            ( +6.2f, 14.8f, 0.64f, 265f),  // Mid-Right tall framing column (with golden crystal & stalagmites!)
-            (+13.2f, 17.5f, 0.60f,  85f),  // NEW Back-Right gallery column #1 (slender, open sightlines!)
-            (+18.8f, 22.8f, 0.58f, 205f),  // NEW Back-Right gallery column #2
-            (+24.2f, 20.0f, 0.56f, 330f),  // NEW Crystal Cove entrance framing column #3!
-        };
-
-        for (int i = 0; i < pillarSpecs.Length; i++)
-        {
-            var p = pillarSpecs[i];
-            Vector2 xz = HallToUnityXZ(p.r, p.f);
-            TryFloor(xz.x, xz.y, out Vector3 floorPt);
-            TryCeiling(xz.x, xz.y, out Vector3 ceilPt);
-            float spanH = Mathf.Max(6.5f, (ceilPt.y - floorPt.y) + 1.05f);
-            float scaleY = spanH / 10.6f;
-            InstantiateProp(prefabs.Pillar, $"Prop_Pillar_{i + 1:00}", propsRoot,
-                new Vector3(xz.x, floorPt.y - 0.45f, xz.y),
-                Quaternion.Euler(0f, p.yaw, 0f),
-                new Vector3(p.scaleXZ, scaleY, p.scaleXZ),
-                propFlags);
-        }
-
-        // ---------------------------------------------------------------------
-        // C) TALL AIRY CEILING STALACTITES (Main Hall + Expanded Back-Right Hall + Crystal Cove!)
-        //    + DARK WET WATERLINE STALAGMITES BESIDE DOCKS & PILLARS!
-        // ---------------------------------------------------------------------
-        var stalactiteCoords = new (float r, float f, float sx, float sy, float yaw)[]
-        {
-            // Signature Foreground Top-Framing Stalactites (scaled cleanly for the +45-50% taller vaulted dome!)
-            (-5.8f,  6.2f, 1.15f, 1.38f,  20f),
-            (-4.0f,  5.5f, 1.32f, 1.58f, 110f),
-            (-0.6f,  7.2f, 0.78f, 0.85f, 210f),
-            (+6.2f,  5.6f, 1.35f, 1.62f,  45f),
-            (+8.4f,  6.2f, 1.18f, 1.40f, 295f),
-            // Mid-Hall Hanging Clusters
-            (-7.8f, 12.0f, 1.12f, 1.28f,  65f),
-            (-2.8f, 13.5f, 1.18f, 1.35f, 160f),
-            (-1.6f, 14.4f, 0.96f, 1.08f, 275f),
-            (+0.6f, 13.0f, 1.08f, 1.22f,  15f),
-            (+2.0f, 14.0f, 0.94f, 1.05f, 140f),
-            (+4.6f, 12.5f, 1.20f, 1.36f, 225f),
-            (+6.0f, 13.8f, 1.02f, 1.18f, 320f),
-            // NEW Expanded Back-Right Hall Vault Stalactites (ample airy height above lanterns!)
-            (+11.0f, 14.0f, 1.18f, 1.38f,  95f),
-            (+15.5f, 16.5f, 1.22f, 1.42f, 185f),
-            (+18.5f, 19.5f, 1.10f, 1.28f, 270f),
-            (+21.8f, 21.2f, 1.14f, 1.32f,  40f),
-            (+11.5f, 23.0f, 1.02f, 1.18f, 150f),
-            (+16.2f, 25.5f, 1.08f, 1.24f, 310f),
-            // Deep Center Bay & NEW Far-Right Curved Crystal Cove Stalactites!
-            (-6.5f, 21.5f, 0.94f, 1.02f,  85f),
-            (-1.8f, 20.0f, 1.02f, 1.12f, 195f),
-            (+2.4f, 26.8f, 0.92f, 1.02f, 175f),
-            (+26.5f, 24.5f, 1.08f, 1.28f,  55f),
-            (+28.8f, 26.8f, 1.00f, 1.22f, 145f),
-            (+31.0f, 28.4f, 0.96f, 1.18f, 245f),
-            (+27.8f, 29.2f, 0.90f, 1.10f, 325f),
-        };
-
-        for (int i = 0; i < stalactiteCoords.Length; i++)
-        {
-            var s = stalactiteCoords[i];
-            Vector2 xz = HallToUnityXZ(s.r, s.f);
-            if (!TryCeiling(xz.x, xz.y, out Vector3 cp)) continue;
-            InstantiateProp(prefabs.Stalactite, $"Prop_Stalactite_{i + 1:00}", propsRoot,
-                cp + new Vector3(0f, 0.25f, 0f),
-                Quaternion.Euler(0f, s.yaw, 0f),
-                new Vector3(s.sx, s.sy, s.sx),
-                propFlags);
-        }
-
-        // Shoreline-hugging dark wet stalagmites tucked snugly against docks, banks & pillar bases (NEVER floating mid-water!)
-        var stalagmiteCoords = new (float r, float f, float scale, float yaw)[]
-        {
-            (-6.8f, 12.6f, 0.88f,  25f),   // Nestled against Left Bank behind Left Dock!
-            (-6.2f, 13.3f, 0.65f, 145f),   // Companion spike tucked along Left Bank
-            (-2.8f, 17.8f, 0.74f, 230f),   // Anchored right against Center-Left Pillar base
-            (+8.4f, 12.4f, 0.72f,  85f),   // Nestled against Right Shoreline beside Right Dock!
-            (+9.1f, 12.0f, 0.92f, 195f),   // Companion spike tucked against Right Bank!
-            (+6.4f, 13.8f, 0.76f, 310f),   // Anchored right against Mid-Right Pillar base
-            (+13.2f, 17.8f, 0.78f, 120f),  // Anchored against Back-Right Pillar #1 base
-            (+18.6f, 23.0f, 0.74f, 260f),  // Anchored against Back-Right Pillar #2 base
-            (+2.2f, 24.8f, 0.68f,  55f),   // Nestled along Far Back Shoreline
-        };
-
-        for (int i = 0; i < stalagmiteCoords.Length; i++)
-        {
-            var sg = stalagmiteCoords[i];
-            Vector2 xz = HallToUnityXZ(sg.r, sg.f);
-            TryFloor(xz.x, xz.y, out Vector3 fp);
-            // ALWAYS root stalagmite base solidly INTO the actual floor/lakebed (NEVER float at Y=2.38 over deep water!)
-            float baseY = fp.y - 0.22f;
-            float waterYHere = WaterYAtHall(sg.f);
-            float scaleY = sg.scale * 1.15f;
-            float scaleXZ = sg.scale;
-            if (fp.y < waterYHere - 0.35f)
-            {
-                // Standing in the lake: grow tall rooted limestone spire from Y=+0.20m lakebed up through the water surface!
-                float targetTopY = waterYHere + 1.05f + 0.45f * sg.scale;
-                scaleY = Mathf.Max(scaleY, (targetTopY - baseY) / 2.15f);
-                scaleXZ = sg.scale * 1.18f;
-            }
-            var stObj = InstantiateProp(prefabs.Stalactite, $"Prop_Stalagmite_{i + 1:00}", propsRoot,
-                new Vector3(xz.x, baseY, xz.y),
-                Quaternion.Euler(180f, sg.yaw, 0f),
-                new Vector3(scaleXZ, scaleY, scaleXZ),
-                propFlags);
-            var stMr = stObj.GetComponent<MeshRenderer>();
-            if (stMr != null) stMr.sharedMaterial = mats.WetRock;
-            // Exact contoured MeshCollider (366 tris) instead of fat cylinder so player can swim right up to tapered stalagmites!
-            var stMf = stObj.GetComponent<MeshFilter>();
-            if (stMf != null && stMf.sharedMesh != null)
-            {
-                var stMc = stObj.AddComponent<MeshCollider>();
-                stMc.sharedMesh = stMf.sharedMesh;
-                stMc.convex = false;
-            }
-        }
-
-        // ---------------------------------------------------------------------
-        // D) SIGNATURE GLOWING CRYSTALS (Main Hall + NEW Deep Far-Right Blue Crystal Cove!)
-        //    Every crystal standing in water sits atop a rooted submerged rock outcrop rising from the lakebed!
-        //    ALL Crystal lights are shadowless (LightShadows.None) for 0 shadow atlas load & 60+ FPS!
-        // ---------------------------------------------------------------------
-        var floorCrystals = new (float r, float f, float yOverride, float scale, float yaw, bool amber, bool addLight, float intensity, float range)[]
-        {
-            (-10.4f, 10.2f, 0.0f,  0.92f,  25f, false, true,  11.8f, 14.5f), // Foreground Left blue crystal!
-            ( -1.8f, 18.0f, 3.22f, 1.18f, 115f, false, true,  14.5f, 17.0f), // Center-Left Pillar glowing water crystal!
-            ( +7.2f, 15.0f, 0.0f,  1.06f,  40f, true,  true,  12.4f, 15.5f), // Mid-Right Pillar warm golden crystal!
-            ( +5.4f, 24.8f, 3.22f, 0.92f, 210f, false, false,  0.0f,  0.0f), // Far center lake blue accent crystal
-            (+14.4f, 24.6f, 3.22f, 1.05f, 295f, false, true,  13.8f, 16.5f), // Mid Back-Right bay water crystal!
-            (+26.4f, 30.2f, 0.0f,  1.32f,  55f, false, true,  17.5f, 21.0f), // Crystal Cove flanking left of Recessed Rock Alcove!
-            (+31.4f, 23.4f, 0.0f,  1.35f, 185f, false, true,  18.5f, 22.5f), // Crystal Cove flanking right of Recessed Rock Alcove!
-            (+29.6f, 22.6f, 0.0f,  1.05f, 290f, false, false,  0.0f,  0.0f), // Crystal Cove side accent crystal (keeps walkway clear!)
-        };
-
-        for (int i = 0; i < floorCrystals.Length; i++)
-        {
-            var c = floorCrystals[i];
-            Vector2 xz = HallToUnityXZ(c.r, c.f);
-            TryFloor(xz.x, xz.y, out Vector3 fp);
-            float waterYHere = WaterYAtHall(c.f);
-            float cy = c.yOverride > 0f ? c.yOverride : Mathf.Max(fp.y - 0.06f, waterYHere - 0.06f);
-
-            // If crystal sits above deep water, anchor a smooth wet-rock outcrop pedestal ALL THE WAY to the lakebed!
-            if (cy - fp.y > 0.45f)
-            {
-                float pedBot = fp.y - 0.35f;
-                float pedTop = cy + 0.14f;
-                float pedSy  = Mathf.Max(1.0f, (pedTop - pedBot) / 1.14f);
-                float pedPosY = pedBot + 0.40f * pedSy;
-                InstantiateProp(prefabs.CaveBoulder, $"Prop_CrystalRockBase_{i + 1:00}", propsRoot,
-                    new Vector3(xz.x, pedPosY, xz.y),
-                    Quaternion.Euler(0f, c.yaw + 35f, 0f),
-                    new Vector3(c.scale * 1.15f, pedSy, c.scale * 1.05f),
-                    propFlags);
-            }
-
-            var obj = InstantiateProp(prefabs.CrystalCluster, $"Prop_CrystalCluster_{i + 1:00}", propsRoot,
-                new Vector3(xz.x, cy, xz.y),
-                Quaternion.Euler(0f, c.yaw, 0f),
-                Vector3.one * c.scale,
-                propFlags);
-
-            if (c.amber)
-            {
-                var mr = obj.GetComponent<MeshRenderer>();
-                if (mr != null) mr.sharedMaterial = mats.CrystalAmber;
-            }
-
-            if (c.addLight)
-            {
-                Color col = c.amber ? new Color(1.00f, 0.78f, 0.34f) : new Color(0.14f, 0.86f, 1.00f);
-                // Place light cleanly ABOVE the crystal apex (~0.9m clearance) to eliminate 1/d^2 white hotspot blowout on tips!
-                float lightOffsetY = Mathf.Max(2.25f, c.scale * 1.85f + 0.65f);
-                CreatePointLight(lightRoot, $"Light_Crystal_{i + 1:00}",
-                    new Vector3(xz.x, cy + lightOffsetY, xz.y),
-                    color: col,
-                    intensity: c.intensity,
-                    range: c.range);
-            }
-        }
-
-        // Signature Ceiling Crystals (Upper-Left Blue + Upper Center-Right Warm + Deep Crystal Cove — ZERO CEILING HOLE!)
-        var ceilingCrystals = new (float r, float f, float scale, float yaw, bool amber, float intensity, float range)[]
-        {
-            ( -7.6f, 10.2f, 1.08f,  35f, false, 14.5f, 17.5f), // Iconic Upper-Left glowing ice-blue ceiling crystal!
-            ( +4.0f, 17.6f, 0.98f, 150f, true,  13.2f, 18.0f), // Iconic Upper Center-Right warm golden ceiling crystal!
-            (+18.5f, 20.5f, 0.94f, 265f, false, 13.6f, 18.5f), // Back-Right gallery ceiling crystal!
-            (+29.4f, 27.4f, 1.05f,  80f, false, 16.5f, 20.0f), // Far-Right crystal cove ceiling crystal directly crowning Stone Throne!
-        };
-
-        for (int i = 0; i < ceilingCrystals.Length; i++)
-        {
-            var cc = ceilingCrystals[i];
-            Vector2 xz = HallToUnityXZ(cc.r, cc.f);
-            if (!TryCeiling(xz.x, xz.y, out Vector3 cp)) continue;
-
-            var obj = InstantiateProp(prefabs.CrystalCluster, $"Prop_CrystalCeiling_{i + 1:00}", propsRoot,
-                cp + new Vector3(0f, 0.16f, 0f),
-                Quaternion.Euler(172f, cc.yaw, 8f),
-                Vector3.one * cc.scale,
-                propFlags);
-
-            if (cc.amber)
-            {
-                var mr = obj.GetComponent<MeshRenderer>();
-                if (mr != null) mr.sharedMaterial = mats.CrystalAmber;
-            }
-
-            Color lcol = cc.amber ? new Color(1.00f, 0.78f, 0.36f) : new Color(0.16f, 0.86f, 1.00f);
-            float ceilLightDrop = Mathf.Max(2.45f, cc.scale * 1.85f + 0.65f);
-            CreatePointLight(lightRoot, $"Light_CeilingCrystal_{i + 1:00}",
-                cp + new Vector3(0f, -ceilLightDrop, 0f),
-                color: lcol,
-                intensity: cc.intensity,
-                range: cc.range);
-        }
-
-        // ---------------------------------------------------------------------
-        // COOL SLATE-BLUE VAULT FILL LIGHTS (Moody Atmospheric Cavern Contrast, No Shadows!)
-        // + DEDICATED CYAN-TURQUOISE COVE FILL LIGHT!
-        // Subtle dim cool fill keeps ceiling stalactites & vault rock silhouettes legible in misty gloom
-        // without over-brightening the cave or washing out warm lantern pools!
-        // ---------------------------------------------------------------------
-        var slateBlueFill = new Color(0.24f, 0.42f, 0.58f); // Moody cool subterranean slate-blue fill
-        var vaultFillSpecs = new (string name, float r, float f, float yFromCeil, Color col, float intensity, float range)[]
-        {
-            ("Light_VaultFill_BackOverlook",  0.0f,  2.5f, 2.6f, slateBlueFill,  9.8f, 27.0f), // Balanced moody depth on back vault
-            ("Light_VaultFill_MainCenter",    0.5f, 13.5f, 2.8f, slateBlueFill, 11.8f, 30.0f), // Soft dome silhouette without washing out lantern pools
-            ("Light_VaultFill_DeepBay",       4.5f, 23.5f, 2.6f, slateBlueFill, 10.6f, 28.0f), // Far center lake & rear columns
-            ("Light_VaultFill_BackRight1",   15.5f, 16.5f, 2.8f, slateBlueFill, 12.2f, 30.0f), // Back-Right Hall vault contrast
-            ("Light_VaultFill_BackRight2",   23.0f, 22.5f, 2.6f, slateBlueFill, 11.4f, 29.0f), // Deep Back-Right gallery
-            ("Light_CoveFill_CyanTurquoise", 29.5f, 27.5f, 3.0f, new Color(0.16f, 0.72f, 0.90f), 20.0f, 25.0f), // Glowing blue crystal cove gallery!
-        };
-
-        for (int i = 0; i < vaultFillSpecs.Length; i++)
-        {
-            var vf = vaultFillSpecs[i];
-            Vector2 xz = HallToUnityXZ(vf.r, vf.f);
-            TryCeiling(xz.x, xz.y, out Vector3 cp);
-            TryFloor(xz.x, xz.y, out Vector3 fp);
-            // Guarantee light stays safely INSIDE the cavern between floor+2.8m and ceiling-2.2m!
-            float ly = Mathf.Clamp(cp.y - vf.yFromCeil, Mathf.Max(fp.y + 2.8f, 6.2f), cp.y - 2.0f);
-            CreatePointLight(lightRoot, vf.name, new Vector3(xz.x, ly, xz.y),
-                color: vf.col, intensity: vf.intensity, range: vf.range);
-        }
-
-        // ---------------------------------------------------------------------
-        // SUBTLE NATURAL ENTRANCE THROAT BOUNCE LIGHTS (X = 74.5..117, Z ~ -24.8)
-        // Placed safely mid-height (Y = 4.10..4.40m — NEVER jammed against the curved rock ceiling!)
-        // so there are ZERO artificial white fluorescent spotlight rings when viewing from the golf course!
-        // ---------------------------------------------------------------------
+        var slateBlueFill = new Color(0.24f, 0.42f, 0.58f);
         var tunnelLights = new (string name, float wx, float wy, float wz, Color col, float intensity, float range)[]
         {
             ("Light_ArchSpill_Daylight",   74.5f, 4.35f, -24.8f, new Color(0.84f, 0.90f, 0.88f), 3.8f, 13.5f),
@@ -1773,22 +1330,6 @@ public static class CaveAtmosphereBuilder
                 color: aquaFill, intensity: uw.intensity, range: uw.range);
         }
 
-        var hallUwLights = new (string name, float r, float f, float intensity, float range)[]
-        {
-            ("Light_UW_Lagoon_Front",   -1.5f, 11.5f, 11.5f, 14.5f),
-            ("Light_UW_Lagoon_Left",    -5.0f, 20.5f, 10.8f, 14.0f),
-            ("Light_UW_Lagoon_Right",   +8.5f, 16.0f, 11.5f, 14.5f),
-            ("Light_UW_Lagoon_BackR",  +17.5f, 21.5f, 11.5f, 14.5f),
-            ("Light_UW_Lagoon_Cove",   +26.5f, 26.0f, 10.8f, 13.5f),
-        };
-        for (int i = 0; i < hallUwLights.Length; i++)
-        {
-            var uw = hallUwLights[i];
-            Vector2 xz = HallToUnityXZ(uw.r, uw.f);
-            CreatePointLight(lightRoot, uw.name, new Vector3(xz.x, 1.25f, xz.y),
-                color: aquaFill, intensity: uw.intensity, range: uw.range);
-        }
-
         // Subtle small ceiling stalactites framing the low-ceiling rocky entrance throat!
         var throatStalactites = new (float wx, float wz, float sx, float sy, float yaw)[]
         {
@@ -1801,311 +1342,12 @@ public static class CaveAtmosphereBuilder
         for (int i = 0; i < throatStalactites.Length; i++)
         {
             var ts = throatStalactites[i];
-            if (!TryCeiling(ts.wx, ts.wz, out Vector3 tcp)) continue;
+            if (!shellCol.Raycast(new Ray(new Vector3(ts.wx, 5.2f, ts.wz), Vector3.up), out var hit, 18f)) continue;
+            Vector3 tcp = hit.point;
             InstantiateProp(prefabs.Stalactite, $"Prop_ThroatStalactite_{i + 1:00}", propsRoot,
                 tcp + new Vector3(0f, 0.14f, 0f),
                 Quaternion.Euler(0f, ts.yaw, 0f),
-                new Vector3(ts.sx, ts.sy, ts.sx),
-                propFlags);
-        }
-
-        // ---------------------------------------------------------------------
-        // E) 3 RUSTIC WOODEN DOCKS AT EXACT 1:1 REFERENCE POSITIONS!
-        //    Prop_WoodDock extends along local -X -> YawForLocalNegX(worldDir)!
-        // ---------------------------------------------------------------------
-        // 1) Left Foreground Dock (jutting cleanly right +R into central lake!)
-        Vector2 d1 = HallToUnityXZ(-6.8f, 10.6f);
-        InstantiateProp(prefabs.WoodDock, "Prop_WoodDock_Left", propsRoot,
-            new Vector3(d1.x, WaterYAtHall(10.6f) + 0.34f, d1.y),
-            Quaternion.Euler(0f, YawForLocalNegX(HallRDir), 0f),
-            new Vector3(0.95f, 0.95f, 0.95f), propFlags);
-
-        // 2) Right Foreground Dock (anchored on right bank R=+9.8, jutting cleanly LEFT -R over lake!)
-        Vector2 d2 = HallToUnityXZ(+9.8f, 10.4f);
-        InstantiateProp(prefabs.WoodDock, "Prop_WoodDock_Right", propsRoot,
-            new Vector3(d2.x, WaterYAtHall(10.4f) + 0.34f, d2.y),
-            Quaternion.Euler(0f, YawForLocalNegX(-HallRDir), 0f),
-            new Vector3(0.95f, 0.95f, 0.95f), propFlags);
-
-        // 3) Far Center Distant Dock (smaller pier on the far shore behind the lake!)
-        Vector2 d3 = HallToUnityXZ(+1.2f, 23.8f);
-        InstantiateProp(prefabs.WoodDock, "Prop_WoodDock_FarCenter", propsRoot,
-            new Vector3(d3.x, WaterYAtHall(23.8f) + 0.32f, d3.y),
-            Quaternion.Euler(0f, YawForLocalNegX(-HallFDir), 0f),
-            new Vector3(0.74f, 0.85f, 0.82f), propFlags);
-
-        // ---------------------------------------------------------------------
-        // F) RUSTIC WOODEN STAIRS ON MID-LEFT PATH (Exact Match to Photo!)
-        // ---------------------------------------------------------------------
-        Vector2 stPos = HallToUnityXZ(-9.6f, 13.4f);
-        TryFloor(stPos.x, stPos.y, out Vector3 stFp);
-        InstantiateProp(prefabs.Stairs, "Prop_Stairs_LeftPath", propsRoot,
-            new Vector3(stPos.x, Mathf.Max(3.78f, stFp.y - 0.04f), stPos.y),
-            Quaternion.Euler(0f, YawForLocalNegX(HallFDir), 0f), Vector3.one, propFlags);
-
-        // ---------------------------------------------------------------------
-        // G) FLAT STEPPING STONES WINDING DOWN LEFT PATH & CONTINUING DEEP ALONG EXPANDED RIGHT PATH!
-        // ---------------------------------------------------------------------
-        var stoneSpots = new (float r, float f, float yaw, float scale)[]
-        {
-            // Foreground Left Path (prominent stone trail right in front of left lantern leading to stairs!)
-            (-8.6f,  4.0f,  15f, 1.05f),
-            (-9.0f,  5.8f,  72f, 1.02f),
-            (-9.2f,  7.6f, 135f, 1.08f),
-            (-9.4f,  9.4f,  25f, 1.04f),
-            (-9.5f, 11.2f, 200f, 1.00f),
-            (-9.8f, 16.5f, 155f, 0.95f),
-            (-9.2f, 19.5f,  42f, 0.92f),
-            // Foreground & Expanded Curving Back-Right Stone Trail (behind the new pillars -> into Crystal Cove!)
-            (+10.8f,  9.8f,  30f, 1.02f),
-            (+12.8f, 11.4f, 115f, 1.04f),
-            (+14.8f, 13.0f, 215f, 1.02f),
-            (+17.0f, 14.8f,  60f, 1.00f),
-            (+19.4f, 16.4f, 170f, 1.00f),
-            (+21.6f, 18.0f, 295f, 0.98f),
-            (+23.8f, 20.0f,  45f, 0.96f),
-            (+25.6f, 22.0f, 135f, 0.94f),
-            (+27.0f, 24.2f, 220f, 0.92f),
-        };
-        for (int i = 0; i < stoneSpots.Length; i++)
-        {
-            var ss = stoneSpots[i];
-            Vector2 xz = HallToUnityXZ(ss.r, ss.f);
-            if (!TryFloor(xz.x, xz.y, out Vector3 fp)) continue;
-            // Verify center AND 4 perimeter corners sit firmly on dry dirt walkway (ZERO stepping stones floating over water!)
-            if (fp.y < 3.55f) continue;
-            float minEdgeY = fp.y;
-            float rChk = 0.62f * ss.scale;
-            Vector2[] offsets = { new Vector2(rChk, 0f), new Vector2(-rChk, 0f), new Vector2(0f, rChk), new Vector2(0f, -rChk) };
-            bool validDrySpot = true;
-            for (int k = 0; k < offsets.Length; k++)
-            {
-                if (!TryFloor(xz.x + offsets[k].x, xz.y + offsets[k].y, out Vector3 efp) || efp.y < 3.42f)
-                {
-                    validDrySpot = false;
-                    break;
-                }
-                if (efp.y < minEdgeY) minEdgeY = efp.y;
-            }
-            if (!validDrySpot) continue;
-            // Seat flush with the lowest edge so stepping stone never hovers above sloping ground!
-            float placeY = Mathf.Lerp(minEdgeY, fp.y, 0.35f) + 0.005f;
-            InstantiateProp(prefabs.SteppingStone, $"Prop_SteppingStone_{i + 1:00}", propsRoot,
-                new Vector3(xz.x, placeY, xz.y),
-                Quaternion.Euler(0f, ss.yaw, 0f),
-                Vector3.one * ss.scale,
-                propFlags);
-        }
-
-        // ---------------------------------------------------------------------
-        // H) GNARLED HANGING ROOTS, DRAPED GREEN VINES, CAVE GRASS TUFTS & WOODEN CRATES!
-        // ---------------------------------------------------------------------
-        var rootSpots = new (float r, float f, float yaw, float scale)[]
-        {
-            (-10.8f,  7.6f,  20f, 1.25f),  // Left foreground gnarled dark root above left lantern!
-            (+12.6f, 12.6f, 195f, 1.22f),  // Right wall gnarled dark root behind right lantern!
-            (-10.6f, 16.8f,  75f, 1.00f),
-            (+21.5f, 18.5f, 250f, 1.15f),  // Back-right gallery hanging root!
-            (+28.0f, 24.0f, 125f, 1.05f),  // Crystal cove arch hanging root!
-        };
-        for (int i = 0; i < rootSpots.Length; i++)
-        {
-            var rt = rootSpots[i];
-            Vector2 xz = HallToUnityXZ(rt.r, rt.f);
-            if (!TryCeiling(xz.x, xz.y, out Vector3 cp)) continue;
-            InstantiateProp(prefabs.HangingRoots, $"Prop_HangingRoots_{i + 1:00}", propsRoot,
-                cp + new Vector3(0f, 0.25f, 0f),
-                Quaternion.Euler(0f, rt.yaw, 0f),
-                Vector3.one * rt.scale,
-                propFlags);
-        }
-
-        // Draped green cavern vines hanging across upper-left, upper-right & expanded gallery arches!
-        var vineSpots = new (float r, float f, float yaw, float scale)[]
-        {
-            (-9.2f,  9.2f,  18f, 1.20f),   // Upper-left green hanging vine drape!
-            (+9.4f, 13.0f, -15f, 1.25f),   // Upper-right green hanging vine drape!
-            (+18.5f, 17.0f, 22f, 1.30f),   // NEW Back-Right gallery vine drape!
-        };
-        for (int i = 0; i < vineSpots.Length; i++)
-        {
-            var vn = vineSpots[i];
-            Vector2 xz = HallToUnityXZ(vn.r, vn.f);
-            if (!TryCeiling(xz.x, xz.y, out Vector3 cp)) continue;
-            InstantiateProp(prefabs.CaveVine, $"Prop_CaveVine_{i + 1:00}", propsRoot,
-                cp + new Vector3(0f, -0.45f, 0f),
-                Quaternion.Euler(0f, YawForLocalNegX(HallRDir) + vn.yaw, 0f),
-                Vector3.one * vn.scale,
-                propFlags);
-        }
-
-        // Tiny olive-green cave grass tufts beside lantern bases & curved back-right trail
-        var grassSpots = new (float r, float f, float yaw, float scale)[]
-        {
-            (-10.0f,  7.0f,  15f, 1.15f),
-            (-10.2f, 13.2f,  85f, 1.00f),
-            ( -6.2f,  4.8f, 160f, 0.90f),
-            (+11.2f, 10.2f,  40f, 1.20f),
-            (+16.8f, 14.0f, 225f, 1.05f),
-            (+23.0f, 18.6f, 110f, 1.00f),
-            (+26.6f, 23.8f, 300f, 0.95f),
-        };
-        for (int i = 0; i < grassSpots.Length; i++)
-        {
-            var gr = grassSpots[i];
-            Vector2 xz = HallToUnityXZ(gr.r, gr.f);
-            if (!TryFloor(xz.x, xz.y, out Vector3 fp)) continue;
-            if (fp.y < 3.45f) continue;
-            InstantiateProp(prefabs.CaveGrassTuft, $"Prop_CaveGrassTuft_{i + 1:00}", propsRoot,
-                fp, Quaternion.Euler(0f, gr.yaw, 0f), Vector3.one * gr.scale, propFlags);
-        }
-
-        // Stylized wooden supply crates along the expanded curved back-right path (GPU Instanced!)
-        if (prefabs.CaveCrate != null)
-        {
-            var crateSpots = new (float r, float f, float yaw, float scale)[]
-            {
-                (+18.4f, 14.2f,  25f, 0.95f),  // Stacked crate pair beside mid-right lantern
-                (+19.3f, 14.8f,  62f, 0.72f),
-                (+24.6f, 18.8f, 110f, 0.90f),  // Crate beside back-right lantern #1
-                (+26.4f, 23.6f,  18f, 0.85f),  // Crate near crystal cove entrance lantern #2
-                (+27.2f, 23.2f,  75f, 0.68f),
-            };
-            for (int i = 0; i < crateSpots.Length; i++)
-            {
-                var cr = crateSpots[i];
-                Vector2 xz = HallToUnityXZ(cr.r, cr.f);
-                if (!TryFloor(xz.x, xz.y, out Vector3 fp)) continue;
-                if (fp.y < 3.45f) continue;
-                InstantiateProp(prefabs.CaveCrate, $"Prop_CaveCrate_{i + 1:00}", propsRoot,
-                    fp + new Vector3(0f, -0.02f, 0f),
-                    Quaternion.Euler(0f, cr.yaw, 0f),
-                    Vector3.one * cr.scale,
-                    propFlags);
-            }
-        }
-
-        // ---------------------------------------------------------------------
-        // I) 100% SHORELINE-NESTLED & GROUNDED CAVE BOULDERS (ZERO MID-WATER FLOATING STONES!)
-        //    All foreground/trailside boulders sit tightly hugged into the shoreline banks & dry paths
-        //    with 4-corner floor grounding so NO stone overhangs or casts a floating shadow over the water!
-        // ---------------------------------------------------------------------
-        var boulderSpots = new (float r, float f, bool shoreEdge, float sx, float sy, float sz, float yaw)[]
-        {
-            // Right Shoreline Boulders (pulled tightly onto Right Bank right beside Right Dock — ZERO mid-water floating!)
-            ( +9.4f,  7.8f, true,  1.28f, 0.96f, 1.18f,  25f),
-            (+10.5f,  9.0f, true,  1.12f, 0.88f, 1.04f, 140f),
-            // Left Shoreline & Promontory Boulders (pulled firmly onto solid dry left bank — ZERO water overhang!)
-            (-10.8f,  5.4f, false, 1.08f, 0.82f, 1.00f,  15f),
-            ( -9.4f,  8.6f, false, 0.92f, 0.74f, 0.86f, 120f),
-            ( -8.6f,  3.8f, false, 1.02f, 0.74f, 0.92f, 235f),
-            // Expanded Back-Right Curved Path Boulders (Crystal Cove center cleared for Royal Stone Throne!)
-            (+12.8f,  9.8f, false, 1.00f, 0.78f, 0.92f,  75f),
-            (+15.8f, 12.6f, false, 0.96f, 0.74f, 0.88f, 210f),
-            (+21.4f, 16.6f, false, 1.08f, 0.82f, 0.96f, 290f),
-            (+26.0f, 21.8f, false, 1.02f, 0.80f, 0.94f,  45f),
-            // Partially-buried Shoreline Underwater Riverbed Rocks (tucked near bank edges so center lagoon stays open!)
-            ( -5.8f,  9.4f, true,  1.25f, 0.75f, 1.12f,  50f),
-            ( +7.4f, 14.0f, true,  1.28f, 0.78f, 1.15f, 185f),
-            (+13.4f, 19.0f, true,  1.22f, 0.75f, 1.10f, 310f),
-            (+20.6f, 22.4f, true,  1.18f, 0.74f, 1.06f,  95f),
-        };
-        for (int i = 0; i < boulderSpots.Length; i++)
-        {
-            var b = boulderSpots[i];
-            Vector2 xz = HallToUnityXZ(b.r, b.f);
-            if (!TryFloor(xz.x, xz.y, out Vector3 fp)) continue;
-
-            // Check 4 perimeter points so dry boulders sit solidly seated into the lowest ground contact (0 hover/shadow gap!)
-            float minGroundY = fp.y;
-            float rChk = 0.72f * Mathf.Max(b.sx, b.sz);
-            Vector2[] offs = { new Vector2(rChk, 0f), new Vector2(-rChk, 0f), new Vector2(0f, rChk), new Vector2(0f, -rChk) };
-            for (int k = 0; k < offs.Length; k++)
-            {
-                if (TryFloor(xz.x + offs[k].x, xz.y + offs[k].y, out Vector3 efp) && efp.y < minGroundY)
-                {
-                    minGroundY = efp.y;
-                }
-            }
-
-            // Prop_CaveBoulder local Y bounds: [-0.40 .. +0.74] (span = 1.14m)
-            float finalSy = b.sy;
-            float finalY;
-            if (b.shoreEdge && fp.y < 2.85f && fp.y > 0.65f)
-            {
-                // Sloping shoreline bank boulder: stretch smoothly down to minGroundY - 0.30m so bottom is 100% buried!
-                float topY = Mathf.Max(fp.y + 0.55f, 3.45f);
-                float botY = minGroundY - 0.35f;
-                finalSy = Mathf.Max(b.sy, (topY - botY) / 1.14f);
-                finalY  = botY + 0.40f * finalSy;
-            }
-            else if (fp.y < 0.65f)
-            {
-                // Deep underwater riverbed rock: seat half-buried solidly INTO the Y=+0.20m gravel lakebed!
-                finalY = fp.y + 0.06f * finalSy;
-            }
-            else
-            {
-                // Dry bank/trail boulder: anchor firmly down to the lowest perimeter ground height (ZERO floating edge!)
-                float seatY = Mathf.Lerp(minGroundY, fp.y, 0.35f);
-                finalY = seatY + 0.14f * finalSy;
-            }
-
-            InstantiateProp(prefabs.CaveBoulder, $"Prop_CaveBoulder_{i + 1:00}", propsRoot,
-                new Vector3(xz.x, finalY, xz.y),
-                Quaternion.Euler(0f, b.yaw, 0f),
-                new Vector3(b.sx, finalSy, b.sz),
-                propFlags);
-        }
-
-        // ---------------------------------------------------------------------
-        // J) MOSSY CARVED GOLF STONE THRONE IN FAR-RIGHT CRYSTAL COVE SANCTUARY!
-        //    Centered cleanly between the 3 flanking blue crystals & crowned by the overhead crystal,
-        //    facing directly back toward the approaching player along the right cavern trail!
-        // ---------------------------------------------------------------------
-        if (prefabs.StoneThrone != null)
-        {
-            // Embedded flush INSIDE the back-right cavern rock alcove wall (Z_front sits at R~29.9, F~27.4)
-            const float throneR = 31.6f;
-            const float throneF = 28.2f;
-            const float throneScale = 0.74f;
-            Vector2 throneXZ = HallToUnityXZ(throneR, throneF);
-            TryFloor(throneXZ.x, throneXZ.y, out Vector3 tfp);
-
-            // Sample front crystal-cove terrace floor so revealed steps meet dry stone flush!
-            Vector2 frontFootXZ = HallToUnityXZ(throneR - 1.7f, throneF - 0.8f);
-            float minFootY = tfp.y;
-            if (TryFloor(frontFootXZ.x, frontFootXZ.y, out Vector3 ffp) && ffp.y > 3.25f)
-            {
-                minFootY = Mathf.Min(minFootY, ffp.y);
-            }
-            float throneY = Mathf.Lerp(minFootY, tfp.y, 0.55f) - 0.03f;
-
-            // Face perpendicular out of the back-right rock wall directly toward the crystal cove platform!
-            Vector2 faceDirXZ = (HallRDir * -0.90f + HallFDir * -0.44f).normalized;
-            Quaternion throneRot = Quaternion.LookRotation(new Vector3(faceDirXZ.x, 0f, faceDirXZ.y), Vector3.up);
-
-            // Build Static Cavern Rock Alcove Surround + RotatingThronePivot (100% embedded in rock wall at 180 deg!)
-            // + Crystal-Clear Double-Walled CubeGlassShowcase + Dense Fog + ReflectionProbe!
-            CubeGlassShowcaseBuilder.BuildRotatingThroneWithCubeShowcase(
-                thronePrefab:   prefabs.StoneThrone,
-                caveRockMat:    mats.Rock,
-                propsRoot:      propsRoot,
-                throneWorldPos: new Vector3(throneXZ.x, throneY, throneXZ.y),
-                frontFacingRot: throneRot,
-                throneScale:    throneScale,
-                propFlags:      propFlags);
-
-            // Soft shadowless royal accent light positioned in front of the alcove opening so BOTH the mysterious
-            // recessed rock wall (hidden) and the revealed mossy throne & crystal glass cube gleam cleanly!
-            Vector3 throneGlowPos = new Vector3(
-                throneXZ.x + faceDirXZ.x * 3.85f,
-                throneY + 2.85f,
-                throneXZ.y + faceDirXZ.y * 3.85f);
-            CreatePointLight(lightRoot, "Light_StoneThrone_CrestFill", throneGlowPos,
-                color: new Color(0.76f, 0.90f, 1.00f),
-                intensity: 11.5f,
-                range: 13.5f);
+                new Vector3(ts.sx, ts.sy, ts.sx), StaticEditorFlags.OccludeeStatic);
         }
     }
 
@@ -2192,85 +1434,10 @@ public static class CaveAtmosphereBuilder
     // =========================================================================
     private static void BuildCaveAmbientMist(Transform lightRoot)
     {
-        const string mistTexPath = CaveTexturesFolder + "/Tex_CaveMistWisp.png";
-        const string mistMatPath = CaveMaterialsFolder + "/Mat_CaveMistWisp.mat";
-
-        // Generate soft organic radial Gaussian puff texture once (64x64 RGBA32)
-        string fullMistTexPath = System.IO.Path.Combine(System.IO.Directory.GetParent(Application.dataPath).FullName, mistTexPath);
-        if (!System.IO.File.Exists(fullMistTexPath))
-        {
-            const int sz = 64;
-            var tex = new Texture2D(sz, sz, TextureFormat.RGBA32, false);
-            for (int y = 0; y < sz; y++)
-            {
-                float ny = (y / (float)(sz - 1)) * 2f - 1f;
-                for (int x = 0; x < sz; x++)
-                {
-                    float nx = (x / (float)(sz - 1)) * 2f - 1f;
-                    float r2 = nx * nx + ny * ny;
-                    // Smooth radial falloff + gentle cloud lobe modulation so wisps look feathery, never circular!
-                    float ang = Mathf.Atan2(ny, nx);
-                    float lobe = 0.88f + 0.12f * Mathf.Sin(ang * 3f + 0.8f) * Mathf.Cos(ang * 2f - 0.5f);
-                    float d = Mathf.Sqrt(r2) / Mathf.Max(0.25f, lobe);
-                    float edge = Mathf.Clamp01(1f - d);
-                    float alpha = edge * edge * (3f - 2f * edge);
-                    alpha = alpha * alpha * 0.72f;
-                    tex.SetPixel(x, y, new Color(1f, 1f, 1f, alpha));
-                }
-            }
-            tex.Apply();
-            System.IO.File.WriteAllBytes(fullMistTexPath, tex.EncodeToPNG());
-            Object.DestroyImmediate(tex);
-            AssetDatabase.ImportAsset(mistTexPath, ImportAssetOptions.ForceUpdate);
-        }
-
-        var ti = AssetImporter.GetAtPath(mistTexPath) as TextureImporter;
-        if (ti != null)
-        {
-            bool dirty = false;
-            if (ti.textureType != TextureImporterType.Default) { ti.textureType = TextureImporterType.Default; dirty = true; }
-            if (!ti.alphaIsTransparency) { ti.alphaIsTransparency = true; dirty = true; }
-            if (ti.wrapMode != TextureWrapMode.Clamp) { ti.wrapMode = TextureWrapMode.Clamp; dirty = true; }
-            if (ti.mipmapEnabled) { ti.mipmapEnabled = false; dirty = true; }
-            if (dirty) ti.SaveAndReimport();
-        }
-        Texture2D mistTex = AssetDatabase.LoadAssetAtPath<Texture2D>(mistTexPath);
-
-        Shader partShader = Shader.Find("Universal Render Pipeline/Particles/Unlit");
-        if (partShader == null) partShader = Shader.Find("Particles/Standard Unlit");
-        if (partShader == null) return;
-
-        Material mistMat = AssetDatabase.LoadAssetAtPath<Material>(mistMatPath);
-        if (mistMat == null)
-        {
-            mistMat = new Material(partShader) { name = "Mat_CaveMistWisp" };
-            AssetDatabase.CreateAsset(mistMat, mistMatPath);
-        }
-        else
-        {
-            mistMat.shader = partShader;
-        }
-
-        if (mistMat.HasProperty("_BaseMap")) mistMat.SetTexture("_BaseMap", mistTex);
-        else mistMat.mainTexture = mistTex;
-        if (mistMat.HasProperty("_BaseColor")) mistMat.SetColor("_BaseColor", Color.white);
-        if (mistMat.HasProperty("_Surface")) mistMat.SetFloat("_Surface", 1f); // Transparent
-        if (mistMat.HasProperty("_Blend")) mistMat.SetFloat("_Blend", 0f);     // Alpha blend
-        if (mistMat.HasProperty("_SoftParticlesEnabled")) mistMat.SetFloat("_SoftParticlesEnabled", 1f);
-        if (mistMat.HasProperty("_SoftParticlesNearFadeDistance")) mistMat.SetFloat("_SoftParticlesNearFadeDistance", 0.5f);
-        if (mistMat.HasProperty("_SoftParticlesFarFadeDistance")) mistMat.SetFloat("_SoftParticlesFarFadeDistance", 2.5f);
-        mistMat.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
-        mistMat.EnableKeyword("_SOFTPARTICLES_ON");
-        mistMat.SetInt("_SrcBlend", (int)BlendMode.SrcAlpha);
-        mistMat.SetInt("_DstBlend", (int)BlendMode.OneMinusSrcAlpha);
-        mistMat.SetInt("_ZWrite", 0);
-        mistMat.renderQueue = 3012;
-        EditorUtility.SetDirty(mistMat);
-
-        // 1) Main Shifted Cathedral Hall Mist (drifts softly over turquoise lagoon, around pillars & toward crystal cove!)
+        var mistMat = AssetDatabase.LoadAssetAtPath<Material>($"{CaveMaterialsFolder}/Mat_CaveMistWisp.mat");
         CreateCaveMistSystem(lightRoot, "Cave_AmbientMist_Hall", mistMat,
-            worldPos: new Vector3(145.5f, 6.2f, -12.0f),
-            boxSize: new Vector3(36.0f, 5.5f, 44.0f),
+            worldPos: new Vector3(CaveHall.Center.x, 6.2f, CaveHall.Center.y),
+            boxSize: new Vector3(32.0f, 5.5f, 32.0f),
             maxParticles: 44,
             rateOverTime: 3.2f,
             lifeMin: 12f, lifeMax: 18f,
@@ -2307,40 +1474,7 @@ public static class CaveAtmosphereBuilder
     // =========================================================================
     private static void BuildCaveEntranceVeils(Transform lightRoot)
     {
-        Shader veilShader = Shader.Find("Custom/CaveEntranceVeil");
-        if (veilShader == null)
-        {
-            Debug.LogWarning("[CaveAtmosphereBuilder] Custom/CaveEntranceVeil shader henüz derlenmedi, sonraki yenilemede aktif olacaktır.");
-            return;
-        }
-
-        const string veilMatPath = CaveMaterialsFolder + "/Mat_CaveEntranceVeil.mat";
-        Material veilMat = AssetDatabase.LoadAssetAtPath<Material>(veilMatPath);
-        if (veilMat == null)
-        {
-            veilMat = new Material(veilShader) { name = "Mat_CaveEntranceVeil" };
-            AssetDatabase.CreateAsset(veilMat, veilMatPath);
-        }
-        else if (veilMat.shader != veilShader)
-        {
-            veilMat.shader = veilShader;
-        }
-
-        Texture2D noiseTex = AssetDatabase.LoadAssetAtPath<Texture2D>(SharedMacroNoisePath);
-        if (noiseTex != null && veilMat.HasProperty("_NoiseTex")) veilMat.SetTexture("_NoiseTex", noiseTex);
-        if (veilMat.HasProperty("_VeilColor")) veilMat.SetColor("_VeilColor", new Color(0.030f, 0.060f, 0.086f, 1f));
-        if (veilMat.HasProperty("_DeepColor")) veilMat.SetColor("_DeepColor", new Color(0.012f, 0.024f, 0.038f, 1f));
-        // 14 whisper-thin overlapping slices (~0.24 max, ramped from 0.08 near mouth -> 0.24 deep throat!)
-        // Combined exterior opacity ~97% with ZERO detectable individual layers as you swim through!
-        if (veilMat.HasProperty("_MaxOpacity")) veilMat.SetFloat("_MaxOpacity", 0.24f);
-        if (veilMat.HasProperty("_FadeNearDist")) veilMat.SetFloat("_FadeNearDist", 4.5f);
-        if (veilMat.HasProperty("_FadeFarDist")) veilMat.SetFloat("_FadeFarDist", 25.0f);
-        if (veilMat.HasProperty("_EdgeSoftness")) veilMat.SetFloat("_EdgeSoftness", 0.38f);
-        if (veilMat.HasProperty("_DriftSpeed")) veilMat.SetFloat("_DriftSpeed", 0.028f);
-        if (veilMat.HasProperty("_MouthStartX")) veilMat.SetFloat("_MouthStartX", 73.5f);
-        if (veilMat.HasProperty("_MouthFullX")) veilMat.SetFloat("_MouthFullX", 92.0f);
-        veilMat.enableInstancing = true;
-        EditorUtility.SetDirty(veilMat);
+        var veilMat = AssetDatabase.LoadAssetAtPath<Material>($"{CaveMaterialsFolder}/Mat_CaveEntranceVeil.mat");
 
         // 14 closely spaced volumetric slices (~2.6m spacing from X=76.5 -> 111.5) conforming smoothly
         // to the exact sloping arched tunnel profile (GPU-instanced = 1 single draw call, 28 tris total!)
@@ -2488,72 +1622,14 @@ public static class CaveAtmosphereBuilder
     // =========================================================================
     private static void BuildCaveLocalVolume(Transform trigRoot)
     {
-        // Rebuild dedicated CaveAtmosphereProfile cleanly so values stay exact
-        if (AssetDatabase.LoadAssetAtPath<VolumeProfile>(CaveVolumeProfilePath) != null)
-        {
-            AssetDatabase.DeleteAsset(CaveVolumeProfilePath);
-        }
-
-        var profile = ScriptableObject.CreateInstance<VolumeProfile>();
-        AssetDatabase.CreateAsset(profile, CaveVolumeProfilePath);
-
-        // Rich, anti-blowout Bloom halo around warm amber lanterns & luminous cyan/gold crystals!
-        var bloom = profile.Add<Bloom>(true);
-        bloom.threshold.overrideState = true;
-        bloom.threshold.value = 0.94f;
-        bloom.intensity.overrideState = true;
-        bloom.intensity.value = 0.39f;
-        bloom.scatter.overrideState = true;
-        bloom.scatter.value = 0.70f;
-        bloom.clamp.overrideState = true;
-        bloom.clamp.value = 2.6f;
-        AssetDatabase.AddObjectToAsset(bloom, profile);
-
-        // Balanced moody cavern exposure + subtle cool misty slate tint (harmonized with underwater!)
-        var colorAdj = profile.Add<ColorAdjustments>(true);
-        colorAdj.postExposure.overrideState = true;
-        colorAdj.postExposure.value = -0.14f;
-        colorAdj.contrast.overrideState = true;
-        colorAdj.contrast.value = 9f;
-        colorAdj.colorFilter.overrideState = true;
-        colorAdj.colorFilter.value = new Color(0.90f, 0.96f, 1.00f, 1f);
-        colorAdj.saturation.overrideState = true;
-        colorAdj.saturation.value = 4f;
-        AssetDatabase.AddObjectToAsset(colorAdj, profile);
-
-        var smh = profile.Add<ShadowsMidtonesHighlights>(true);
-        smh.shadows.overrideState = true;
-        smh.shadows.value = new Vector4(0.92f, 1.00f, 1.12f, 0.0f); // atmospheric cool slate-blue shadows!
-        smh.midtones.overrideState = true;
-        smh.midtones.value = new Vector4(0.97f, 0.99f, 1.02f, 0.0f);
-        AssetDatabase.AddObjectToAsset(smh, profile);
-
-        var lgg = profile.Add<LiftGammaGain>(true);
-        lgg.lift.overrideState = true;
-        lgg.lift.value = new Vector4(0.008f, 0.017f, 0.028f, 0.0f); // gentle cool dark-floor lift -> readable misty mood!
-        AssetDatabase.AddObjectToAsset(lgg, profile);
-
-        var vig = profile.Add<Vignette>(true);
-        vig.color.overrideState = true;
-        vig.color.value = new Color(0.02f, 0.05f, 0.08f, 1f);
-        vig.intensity.overrideState = true;
-        vig.intensity.value = 0.20f;
-        vig.smoothness.overrideState = true;
-        vig.smoothness.value = 0.55f;
-        AssetDatabase.AddObjectToAsset(vig, profile);
-
-        EditorUtility.SetDirty(profile);
-        AssetDatabase.SaveAssets();
-
-        // Shifted Cathedral Hall Local Volume (Edit Mode preview strictly OUTSIDE fence X >= 121.5;
-        // in Play Mode CaveAtmosphereFogZone drives the silky 31.5m eye-adaptation transition at priority 10f!)
+        var profile = AssetDatabase.LoadAssetAtPath<VolumeProfile>(CaveVolumeProfilePath);
         var hallVolObj = new GameObject("Cave_Local_Volume_Hall");
         hallVolObj.transform.SetParent(trigRoot, false);
-        hallVolObj.transform.position = new Vector3(146.0f, 9.0f, -11.0f);
+        hallVolObj.transform.position = new Vector3(CaveHall.Center.x, 8f, CaveHall.Center.y);
 
         var hallBox = hallVolObj.AddComponent<BoxCollider>();
         hallBox.isTrigger = true;
-        hallBox.size = new Vector3(49.0f, 19.0f, 64.0f);
+        hallBox.size = new Vector3(43f, 16f, 43f);
 
         var hallVol = hallVolObj.AddComponent<Volume>();
         hallVol.isGlobal = false;

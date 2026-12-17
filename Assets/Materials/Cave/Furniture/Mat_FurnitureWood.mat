@@ -1,0 +1,63 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!21 &2100000
+Material:
+  serializedVersion: 8
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_Name: Mat_FurnitureWood
+  m_Shader: {fileID: 4800000, guid: c2958d99710781b41bf5bc440eb43bf5, type: 3}
+  m_Parent: {fileID: 0}
+  m_ModifiedSerializedProperties: 0
+  m_ValidKeywords: []
+  m_InvalidKeywords: []
+  m_LightmapFlags: 4
+  m_EnableInstancingVariants: 1
+  m_DoubleSidedGI: 0
+  m_CustomRenderQueue: -1
+  stringTagMap: {}
+  disabledShaderPasses: []
+  m_LockedProperties:
+  m_SavedProperties:
+    serializedVersion: 3
+    m_TexEnvs:
+    - _BaseMap:
+        m_Texture: {fileID: 0}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _BumpMap:
+        m_Texture: {fileID: 0}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _DetailNoiseTex:
+        m_Texture: {fileID: 2800000, guid: 4d27ed70e9afe8f4b8053c557bc97808, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _OcclusionMap:
+        m_Texture: {fileID: 0}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    m_Ints: []
+    m_Floats:
+    - _BumpScale: 0.18
+    - _Cull: 2
+    - _DetailFadeEnd: 58
+    - _DetailFadeStart: 20
+    - _EmissionTexStrength: 0
+    - _MacroScale: 0.065
+    - _MacroStrength: 0.06
+    - _Metallic: 0
+    - _OcclusionStrength: 0.24
+    - _Smoothness: 0.17
+    - _TileScale: 0.7
+    - _TriplanarSharpness: 4
+    - _UseObjectSpace: 0
+    m_Colors:
+    - _BaseColor: {r: 1, g: 1, b: 1, a: 1}
+    - _CoolTint: {r: 0.89, g: 0.93, b: 1, a: 1}
+    - _EmissionColor: {r: 0, g: 0, b: 0, a: 1}
+    - _WarmTint: {r: 1.07, g: 1.03, b: 0.96, a: 1}
+  m_BuildTextureStacks: []
+  m_AllowLocking: 1

@@ -185,7 +185,7 @@ public static class GoldenBallShowcaseBuilder
         ctrl.goldenBallLight    = goldLight;
         ctrl.domeRiseHeight           = 1.8f;
         ctrl.domeRiseDuration         = 1.85f;
-        ctrl.fadeDomeOnRise           = true;
+        ctrl.fadeDomeOnRise           = false;
         ctrl.fogDisperseDuration      = 1.80f;
         ctrl.ballUnlockDelay          = 1.0f;
         ctrl.targetGoldLightIntensity = 6.5f;

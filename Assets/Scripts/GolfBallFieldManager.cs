@@ -406,7 +406,14 @@ namespace GolfPrototype
                 }
             }
 
-            InitSpatialGrid(minX - 6f, maxX + 6f, minZ - 6f, maxZ + 6f);
+            // The hall extends past the fence. Keep its balls in correctly centred
+            // spatial cells and include them in the instanced draw bounds.
+            Collider caveShellCol = GameObject.Find("Cave_Shell")?.GetComponent<Collider>();
+            var fieldBounds = new Bounds();
+            fieldBounds.SetMinMax(new Vector3(minX, -50f, minZ), new Vector3(maxX, 70f, maxZ));
+            if (caveShellCol != null) fieldBounds.Encapsulate(caveShellCol.bounds);
+            InitSpatialGrid(fieldBounds.min.x - 6f, fieldBounds.max.x + 6f,
+                fieldBounds.min.z - 6f, fieldBounds.max.z + 6f);
 
             int groundMask = ~(1 << 4);
             int boundaryLayer = LayerMask.NameToLayer("Boundary");
@@ -496,23 +503,24 @@ namespace GolfPrototype
             }
 
             // 3b) Cave Interior Balls: submerged riverbed balls beneath BOTH River_Water_Surface & Cave_Water_Surface
-            //     (using native Layer 4 "Water" MeshColliders!) + dry curving trail, back rocky shore & crystal cove balls!
+            //     (using native Layer 4 "Water" MeshColliders!) + dry balls along the perimeter walk.
             int spawnedCaveWater = 0;
             int spawnedCaveLand = 0;
-            var caveShellObj = GameObject.Find("Cave_Shell");
-            Collider caveShellCol = caveShellObj != null ? caveShellObj.GetComponent<Collider>() : null;
             if (caveShellCol != null)
             {
                 Bounds sb = caveShellCol.bounds;
                 const int waterLayerMask = 1 << 4;
 
-                // Guaranteed shifted cathedral central & expanded back-right lagoon underwater cluster (X in [126..158], Z in [-32..+14])!
+                // Sample the water annulus around the central island.
                 int backWaterQuota = Mathf.Min(55, caveWaterBallCount / 2);
                 int spawnedBackWater = 0;
                 for (int a = 0; a < backWaterQuota * 18 && spawnedBackWater < backWaterQuota; a++)
                 {
-                    float rx = Mathf.Lerp(126.0f, 158.0f, (float)rng.NextDouble());
-                    float rz = Mathf.Lerp(-32.0f, 14.0f, (float)rng.NextDouble());
+                    float angle = (float)rng.NextDouble() * Mathf.PI * 2f;
+                    float radius = Mathf.Lerp(6.6f, 13.5f, (float)rng.NextDouble());
+                    Vector2 point = CaveHall.At(angle, radius);
+                    float rx = point.x;
+                    float rz = point.y;
                     if (!Physics.Raycast(new Ray(new Vector3(rx, 5.5f, rz), Vector3.down), out RaycastHit wHit, 5.0f, waterLayerMask, QueryTriggerInteraction.Ignore))
                         continue;
                     if (!caveShellCol.Raycast(new Ray(new Vector3(rx, wHit.point.y + 0.5f, rz), Vector3.down), out RaycastHit cHit, 6.0f))
@@ -543,33 +551,17 @@ namespace GolfPrototype
                     spawnedWater++;
                 }
 
-                // Guaranteed dry golf balls along the shifted curved back-right trail, promontory & crystal cove!
-                int backShoreQuota = Mathf.Min(30, caveLandBallCount / 2);
-                int spawnedBackShore = 0;
-                for (int a = 0; a < backShoreQuota * 24 && spawnedBackShore < backShoreQuota; a++)
+                // Keep field balls on the walk, clear of the reward island and the inlet.
+                for (int a = 0; a < caveLandBallCount * 24 && spawnedCaveLand < caveLandBallCount; a++)
                 {
-                    float rx = Mathf.Lerp(128.0f, 158.5f, (float)rng.NextDouble());
-                    float rz = Mathf.Lerp(-12.0f, 15.0f, (float)rng.NextDouble());
-                    if (!caveShellCol.Raycast(new Ray(new Vector3(rx, 5.4f, rz), Vector3.down), out RaycastHit cHit, 4.5f))
-                        continue;
-                    if (cHit.normal.y < 0.72f) continue;
-                    if (cHit.point.y < 3.45f || cHit.point.y > 4.9f) continue;
-                    if (!TryReserveCell(rx, rz)) continue;
-                    AddBall(cHit.point + Vector3.up * ballVisualRadius, false, 0f, rng);
-                    spawnedBackShore++;
-                    spawnedCaveLand++;
-                    spawnedLand++;
-                }
-
-                // Dry cave earthen walkway balls across full Cave_Shell bounds (front trails + curving right back path!)
-                for (int a = 0; a < caveLandBallCount * 20 && spawnedCaveLand < caveLandBallCount; a++)
-                {
-                    float rx = Mathf.Lerp(sb.min.x + 1.5f, sb.max.x - 1.0f, (float)rng.NextDouble());
-                    float rz = Mathf.Lerp(sb.min.z + 1.0f, sb.max.z - 1.0f, (float)rng.NextDouble());
+                    float angle = (float)rng.NextDouble() * Mathf.PI * 2f;
+                    float radius = Mathf.Lerp(CaveHall.ShoreRadius(angle) + 0.9f, 17.45f, (float)rng.NextDouble());
+                    Vector2 point = CaveHall.At(angle, radius);
+                    float rx = point.x;
+                    float rz = point.y;
                     if (!caveShellCol.Raycast(new Ray(new Vector3(rx, 6.4f, rz), Vector3.down), out RaycastHit cHit, 5.5f))
                         continue;
-                    if (cHit.normal.y < 0.78f) continue;
-                    if (cHit.point.y < 3.55f || cHit.point.y > 5.0f) continue;
+                    if (cHit.normal.y < 0.78f || cHit.point.y < 3.55f) continue;
                     if (!TryReserveCell(rx, rz)) continue;
                     AddBall(cHit.point + Vector3.up * ballVisualRadius, false, 0f, rng);
                     spawnedCaveLand++;
@@ -591,9 +583,8 @@ namespace GolfPrototype
             }
 
             // Expand world bounds cleanly for Unity GPU-instancing frustum stability
-            courseWorldBounds = new Bounds(
-                new Vector3((minX + maxX) * 0.5f, 10f, (minZ + maxZ) * 0.5f),
-                new Vector3((maxX - minX) + 40f, 120f, (maxZ - minZ) + 40f));
+            courseWorldBounds = fieldBounds;
+            courseWorldBounds.Expand(new Vector3(40f, 0f, 40f));
             RefreshRenderParams();
 
             Debug.Log($"[GolfBallFieldManager] GPU-Instanced {spawnedLand} kara + {spawnedWater} su = {spawnedLand + spawnedWater} golf topu yerleştirildi ({gridCols}x{gridRows} grid).");
