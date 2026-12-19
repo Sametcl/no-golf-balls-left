@@ -192,6 +192,7 @@ public static partial class CaveAtmosphereBuilder
         // 8) Ensure runtime local cave mist/ambient-dimming controller is attached to Main Camera
         EnsureCaveAtmosphereFogZoneOnMainCamera();
 
+        if (CaveGroundTextureBuilder.Available) CaveGroundTextureBuilder.Apply(caveRoot.transform);
         AssetDatabase.SaveAssets();
     }
 

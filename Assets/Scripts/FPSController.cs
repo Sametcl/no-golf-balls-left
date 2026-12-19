@@ -77,6 +77,7 @@ namespace GolfPrototype
 
         /// <summary>Alt ile karakter incelenirken true (tekerlek yakınlaştırır, nişangâh gizlenir).</summary>
         public bool IsInspecting => inspecting;
+        internal bool CursorLocked => cursorLocked;
 
         /// <summary>Oyuncunun nişan ışını. İnceleme kamerası dönse de karakterin gerçek bakış yönünü verir.</summary>
         public Ray AimRay => inspectBlend > 0f || playerCamera == null
@@ -157,6 +158,52 @@ namespace GolfPrototype
         private float baseRegenWalk;
         private bool infiniteSprintUnlocked;
 
+        // Temporary consumables buffs from Parking Lot Café (Büfe)
+        private float cafeSpeedMult = 1f;
+        private float cafeSpeedTimer = 0f;
+        private float cafeDrainMult = 1f;
+        private float cafeDrainTimer = 0f;
+        private float cafeRegenMult = 1f;
+        private float cafeRegenTimer = 0f;
+
+        public bool HasActiveCafeBuff => cafeSpeedTimer > 0f || cafeDrainTimer > 0f || cafeRegenTimer > 0f;
+
+        public void RestoreFullStamina()
+        {
+            currentStamina = maxStamina;
+            isExhausted = false;
+            staminaRegenCooldown = 0f;
+        }
+
+        public void ApplyCafeBuff(float speedMult, float drainMult, float regenMult, float durationSeconds)
+        {
+            RestoreFullStamina();
+            if (speedMult > 1.001f)
+            {
+                cafeSpeedMult = Mathf.Max(cafeSpeedMult, speedMult);
+                cafeSpeedTimer = Mathf.Max(cafeSpeedTimer, durationSeconds);
+            }
+            if (drainMult < 0.999f)
+            {
+                cafeDrainMult = Mathf.Min(cafeDrainMult, drainMult);
+                cafeDrainTimer = Mathf.Max(cafeDrainTimer, durationSeconds);
+            }
+            if (regenMult > 1.001f)
+            {
+                cafeRegenMult = Mathf.Max(cafeRegenMult, regenMult);
+                cafeRegenTimer = Mathf.Max(cafeRegenTimer, durationSeconds);
+            }
+        }
+
+        public string GetActiveCafeBuffText()
+        {
+            var parts = new List<string>(3);
+            if (cafeSpeedTimer > 0f) parts.Add($"Hız +{Mathf.RoundToInt((cafeSpeedMult - 1f) * 100f)}% ({Mathf.CeilToInt(cafeSpeedTimer)}sn)");
+            if (cafeRegenTimer > 0f) parts.Add($"Yenilenme +{Mathf.RoundToInt((cafeRegenMult - 1f) * 100f)}% ({Mathf.CeilToInt(cafeRegenTimer)}sn)");
+            if (cafeDrainTimer > 0f) parts.Add($"Dayanıklılık ({Mathf.CeilToInt(cafeDrainTimer)}sn)");
+            return parts.Count > 0 ? string.Join("  |  ", parts) : string.Empty;
+        }
+
         public void SetUiOpen(bool open)
         {
             uiOpen = open;
@@ -164,6 +211,8 @@ namespace GolfPrototype
         }
 
         public bool IsDriving => isDriving;
+        public FriendCarryController Friend { get; private set; }
+        public bool HandsBusy => Friend != null && Friend.HandsBusy;
         public bool IsUiOpen => uiOpen;
         public bool IsInWater => isInWater;
         public bool IsSprinting { get; private set; }
@@ -364,6 +413,7 @@ namespace GolfPrototype
         private void Awake()
         {
             cc = GetComponent<CharacterController>();
+            Friend = gameObject.AddComponent<FriendCarryController>();
             startPos = transform.position;
             Physics.IgnoreLayerCollision(gameObject.layer, 4, true);
             int boundaryLayer = LayerMask.NameToLayer("Boundary");
@@ -416,6 +466,24 @@ namespace GolfPrototype
 
         private void Update()
         {
+            // Tick temporary Café (Büfe) buffs cleanly
+            float buffDt = Time.deltaTime;
+            if (cafeSpeedTimer > 0f)
+            {
+                cafeSpeedTimer -= buffDt;
+                if (cafeSpeedTimer <= 0f) { cafeSpeedTimer = 0f; cafeSpeedMult = 1f; }
+            }
+            if (cafeDrainTimer > 0f)
+            {
+                cafeDrainTimer -= buffDt;
+                if (cafeDrainTimer <= 0f) { cafeDrainTimer = 0f; cafeDrainMult = 1f; }
+            }
+            if (cafeRegenTimer > 0f)
+            {
+                cafeRegenTimer -= buffDt;
+                if (cafeRegenTimer <= 0f) { cafeRegenTimer = 0f; cafeRegenMult = 1f; }
+            }
+
             if (isDriving)
             {
                 IsSprinting = false;
@@ -435,9 +503,13 @@ namespace GolfPrototype
             }
 
             lastMouseYawDelta = 0f;
-            HandleCursorAndModeToggle();
-            HandleInspectInput();
-            if (cursorLocked && !inspecting)
+            bool emoteWheelOpen = PlayerEmoteController.IsAnyWheelOpen;
+            if (!emoteWheelOpen)
+            {
+                HandleCursorAndModeToggle();
+                HandleInspectInput();
+            }
+            if (cursorLocked && !inspecting && !emoteWheelOpen)
             {
                 HandleLook();
             }
@@ -691,6 +763,11 @@ namespace GolfPrototype
                 bodyRenderers.Clear();
                 foreach (var r in characterVisual.GetComponentsInChildren<Renderer>(true))
                 {
+                    if (r is SkinnedMeshRenderer smr)
+                    {
+                        // Prevent Unity frustum culling from ever hiding HeadMesh when looking steeply down in TPS!
+                        smr.updateWhenOffscreen = true;
+                    }
                     if (r.name.IndexOf("Head", System.StringComparison.OrdinalIgnoreCase) >= 0)
                         headRenderers.Add(r);
                     else
@@ -718,12 +795,40 @@ namespace GolfPrototype
             ShadowCastingMode mode = shadowsOnly ? ShadowCastingMode.ShadowsOnly : ShadowCastingMode.On;
             for (int i = 0; i < headRenderers.Count; i++)
             {
-                if (headRenderers[i] != null) headRenderers[i].shadowCastingMode = mode;
+                if (headRenderers[i] != null)
+                {
+                    if (!headRenderers[i].gameObject.activeSelf) headRenderers[i].gameObject.SetActive(true);
+                    headRenderers[i].enabled = true;
+                    headRenderers[i].shadowCastingMode = mode;
+                }
             }
             for (int i = 0; i < bodyRenderers.Count; i++)
             {
-                if (bodyRenderers[i] != null) bodyRenderers[i].shadowCastingMode = ShadowCastingMode.On;
+                if (bodyRenderers[i] != null)
+                {
+                    bodyRenderers[i].enabled = true;
+                    bodyRenderers[i].shadowCastingMode = ShadowCastingMode.On;
+                }
             }
+        }
+
+        /// <summary>
+        /// Forces Animator, view-mode camera placement, and head visibility back into full sync
+        /// (called after exiting Dev Noclip or restoring visual active state).
+        /// </summary>
+        public void EnsureVisualsAndHeadSynced()
+        {
+            if (characterVisual != null && !characterVisual.activeSelf)
+            {
+                characterVisual.SetActive(true);
+            }
+            if (characterAnimator != null)
+            {
+                characterAnimator.enabled = true;
+                animatorParamsChecked = false;
+                EnsureAnimatorCapabilities();
+            }
+            ApplyViewModeVisuals();
         }
 
         private void ApplyViewModeVisuals()
@@ -797,6 +902,8 @@ namespace GolfPrototype
             transform.Rotate(Vector3.up, lastMouseYawDelta);
 
             float minP = isThirdPerson ? -35f : minPitch;
+            // Allow overhead throws and keep the view steady until the player looks back down.
+            minP = HandsBusy ? -90f : Mathf.Min(minP, pitch);
             float maxP = isThirdPerson ? 65f : maxPitch;
             pitch = Mathf.Clamp(pitch - delta.y * mouseSensitivity, minP, maxP);
             cameraPivot.localRotation = Quaternion.Euler(pitch, 0f, 0f);
@@ -839,7 +946,7 @@ namespace GolfPrototype
             }
             else if (canSprintNow)
             {
-                currentStamina -= sprintStaminaDrain * dt;
+                currentStamina -= sprintStaminaDrain * cafeDrainMult * dt;
                 staminaRegenCooldown = staminaRegenDelay;
                 if (currentStamina <= 0f)
                 {
@@ -857,7 +964,7 @@ namespace GolfPrototype
                 }
                 else if (currentStamina < maxStamina)
                 {
-                    float regenRate = hasMoveInput ? staminaRegenWalk : staminaRegenIdle;
+                    float regenRate = (hasMoveInput ? staminaRegenWalk : staminaRegenIdle) * cafeRegenMult;
                     if (isExhausted) regenRate *= staminaRegenExhaustedMult;
                     currentStamina = Mathf.Min(maxStamina, currentStamina + regenRate * dt);
                     if (isExhausted && currentStamina >= maxStamina * exhaustedRecoveryRatio)
@@ -868,10 +975,12 @@ namespace GolfPrototype
             }
 
             sprint = canSprintNow;
-            float effectiveWalkSpeed = isExhausted ? (walkSpeed * exhaustedWalkSpeedMult) : walkSpeed;
-            float effectiveSwimSpeed = isExhausted ? (swimSpeed * 0.84f) : swimSpeed;
+            float effectiveWalkSpeed = (isExhausted ? (walkSpeed * exhaustedWalkSpeedMult) : walkSpeed) * cafeSpeedMult;
+            float effectiveSprintSpeed = sprintSpeed * cafeSpeedMult;
+            float effectiveSwimSpeed = (isExhausted ? (swimSpeed * 0.84f) : swimSpeed) * cafeSpeedMult;
+            float effectiveSwimSprintSpeed = swimSprintSpeed * cafeSpeedMult;
             IsSprinting = sprint;
-            HorizontalSpeed = hasMoveInput ? (sprint ? sprintSpeed : effectiveWalkSpeed) : 0f;
+            HorizontalSpeed = hasMoveInput ? (sprint ? effectiveSprintSpeed : effectiveWalkSpeed) : 0f;
 
             // Check water surface directly above/below player (38m ray range supports full deep underwater diving!)
             // Uses outdoor River_Water_Surface first (unchanged), falling back to any other Layer 4 ("Water") MeshCollider (e.g. Cave_Water_Surface).
@@ -916,7 +1025,7 @@ namespace GolfPrototype
             {
                 isJumping = false;
                 airborneTime = 0f;
-                speed = sprint ? swimSprintSpeed : effectiveSwimSpeed;
+                speed = sprint ? effectiveSwimSprintSpeed : effectiveSwimSpeed;
                 swimSprintActive = sprint;
 
                 float submergeDepth = waterSurfaceY - transform.position.y;
@@ -1022,7 +1131,7 @@ namespace GolfPrototype
             }
             else
             {
-                speed = sprint ? sprintSpeed : effectiveWalkSpeed;
+                speed = sprint ? effectiveSprintSpeed : effectiveWalkSpeed;
                 bool nearGround = CheckNearGround();
 
                 if (cc.isGrounded)
@@ -1107,7 +1216,7 @@ namespace GolfPrototype
             if (characterVisual == null) return;
             CacheCharacterRenderersAndBones();
 
-            if (hasMoveInput || isInWater || !grounded)
+            if (hasMoveInput || isInWater || !grounded || HandsBusy)
             {
                 // Rapidly & smoothly align lower body into movement/swim/jump direction (zero snapping!)
                 isTurningInPlace = false;
@@ -1726,7 +1835,11 @@ namespace GolfPrototype
             currentTpsDistance = isThirdPerson ? Mathf.Abs(tpsCamOffset.z) : 0f;
             if (headRenderers.Count > 0)
             {
-                SetHeadShadowOnlyMode(!isThirdPerson && currentTpsDistance < 0.5f);
+                // Only hide HeadMesh when truly in First-Person AND the camera is physically right at the head (< 0.58m)!
+                Vector3 headRefPos = bHead != null ? bHead.position : (transform.position + Vector3.up * 1.48f);
+                float camToHeadDist = Vector3.Distance(playerCamera.transform.position, headRefPos);
+                bool hideHeadNow = !isThirdPerson && !inspecting && inspectBlend <= 0.01f && currentTpsDistance < 0.5f && camToHeadDist < 0.65f;
+                SetHeadShadowOnlyMode(hideHeadNow);
             }
 
             float bobY = (!isThirdPerson && bobTimer > 0f) ? Mathf.Sin(bobTimer) * bobAmount : 0f;
@@ -1825,6 +1938,8 @@ namespace GolfPrototype
 
                 float dampRate = targetSafeDist < smoothedSafeDist ? 22f : 8f;
                 smoothedSafeDist = Mathf.Lerp(smoothedSafeDist, targetSafeDist, 1f - Mathf.Exp(-dampRate * dt));
+                // A quick overhead aim can swing the camera below the floor before damping catches up.
+                if (pitch < -35f) smoothedSafeDist = Mathf.Min(smoothedSafeDist, targetSafeDist);
 
                 playerCamera.transform.localPosition = new Vector3(0f, isThirdPerson ? tpsCamOffset.y : 0f, -smoothedSafeDist);
                 playerCamera.transform.localRotation = Quaternion.identity;

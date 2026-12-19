@@ -201,6 +201,7 @@ public static class CaveVegetationBuilder
         }
         BuildBlend(root,shell,blend,groundPatches,wallPatches);
         if(CaveSuppliedIvyBuilder.Available) CaveSuppliedIvyBuilder.Build(cave,shell);
+        if(CaveMossDecalBuilder.Available) CaveMossDecalBuilder.Apply(cave,shell);
         CaveCeilingLightingBuilder.AlignAmberAboveShowcase(cave,shell);
         AssetDatabase.SaveAssets();
         Debug.Log($"[CaveVegetation] {root.childCount-1} prefab instances, {groundPatches.Count} ground blends, {wallPatches.Count} wall blends.");

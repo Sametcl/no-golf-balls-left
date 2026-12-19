@@ -731,6 +731,23 @@ namespace GolfPrototype
             OnShopMessage?.Invoke($"+{amount:N0} Altın eklendi!");
         }
 
+        public bool TrySpendCoins(int amount, string successMessage = null)
+        {
+            if (amount < 0) return false;
+            if (coins < amount)
+            {
+                OnShopMessage?.Invoke($"Yetersiz altın! Gerekli: {amount:N0} Altın");
+                return false;
+            }
+            coins -= amount;
+            OnWalletChanged?.Invoke();
+            if (!string.IsNullOrEmpty(successMessage))
+            {
+                OnShopMessage?.Invoke(successMessage);
+            }
+            return true;
+        }
+
         private void ApplyAllUpgrades()
         {
             if (playerController != null)

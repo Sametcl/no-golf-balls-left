@@ -157,6 +157,7 @@ public static class CaveSurfaceContinuityBuilder
             r.shadowCastingMode=ShadowCastingMode.Off;PrefabUtility.RecordPrefabInstancePropertyModifications(r);
         }
         foreach(var c in cave.GetComponentsInChildren<GoldenBallShowcaseController>(true)){c.fadeDomeOnRise=false;PrefabUtility.RecordPrefabInstancePropertyModifications(c);}
+        if(CaveGroundTextureBuilder.Available)CaveGroundTextureBuilder.Apply(cave);
         AssetDatabase.SaveAssets();Physics.SyncTransforms();
     }
     public static void UpdateShowcasePrefabs()

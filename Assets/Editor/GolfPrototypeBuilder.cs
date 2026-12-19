@@ -22,7 +22,7 @@ public static class GolfPrototypeBuilder
     private const string UserStoreTexFolder = "Assets/Models/UserExports/textures";
     private const string PlayerAnimatorPath = "Assets/Animations/GolfPlayerAnimator.controller";
     private const string SceneOutputPath = "Assets/Scenes/GolfPrototype.unity";
-    private const string AutoBuildVersionKey = "GolfPrototype_SmoothArchedThroneGrotto_V137";
+    private const string AutoBuildVersionKey = "GolfPrototype_SealCaveArchTopAndIntactTunnel_V179";
     private const string ToolsFolder = "Assets/Models/Tools";
     private const string GolfBallFbxPath = "Assets/Models/GolfBall/GolfBallLowPoly.fbx";
     private const string GolfBallNormalPath = "Assets/Models/GolfBall/Textures/NormalGolf.png";
@@ -267,6 +267,16 @@ public static class GolfPrototypeBuilder
                         mats[i] = GetOrCreateOuterSpruceCardMat("OuterSpruceCard_B", "OuterSpruceCard_B.png");
                         changed = true;
                     }
+                    else if (mName.Contains("CaveEntranceStone"))
+                    {
+                        mats[i] = GetOrCreateCaveEntranceVertexColorMat("CaveEntranceStone", 0.11f);
+                        changed = true;
+                    }
+                    else if (mName.Contains("CaveEntranceFoliage"))
+                    {
+                        mats[i] = GetOrCreateCaveEntranceVertexColorMat("CaveEntranceFoliage", 0.15f);
+                        changed = true;
+                    }
                     else if (mName.Contains("CaveRocksStylized"))
                     {
                         mats[i] = GetOrCreateCaveStylizedRockMat();
@@ -364,8 +374,8 @@ public static class GolfPrototypeBuilder
                 continue;
             }
 
-            // Walkable core terrain, bunkers, cup, bridges, shop, paths, courtyard, perimeter fences, cave & ALL rocks: exact MeshCollider
-            if (lower.Contains("ground_fairway") || lower.Contains("bunker") || lower.Contains("cup") ||
+            // Walkable core terrain, expanded north lawn, bunkers, cup, bridges, shop, paths, courtyard, perimeter fences, cave & ALL rocks: exact MeshCollider
+            if (lower.Contains("ground_fairway") || lower.Contains("ground_northexpansion") || lower.Contains("bunker") || lower.Contains("cup") ||
                 lower.Contains("bridge") || lower.Contains("shop_architecture") ||
                 lower.Contains("paths_and_fences") || lower.Contains("custom_shop_paths") ||
                 lower.Contains("shop_gravel_courtyard") ||
@@ -379,7 +389,7 @@ public static class GolfPrototypeBuilder
                     rend.shadowCastingMode = ShadowCastingMode.Off;
                 }
                 // Assign drivable ground, paths, cave roof, riverbed & bridges to dedicated "Ground" layer for clean wheel raycasting!
-                if (lower.Contains("ground_fairway") || lower.Contains("bunker") || lower.Contains("cup") ||
+                if (lower.Contains("ground_fairway") || lower.Contains("ground_northexpansion") || lower.Contains("bunker") || lower.Contains("cup") ||
                     lower.Contains("bridge") || lower.Contains("paths_and_fences") ||
                     lower.Contains("custom_shop_paths") || lower.Contains("shop_gravel_courtyard") ||
                     lower.Contains("cave_rough") || lower.Contains("cave_riverbed"))
@@ -509,6 +519,9 @@ public static class GolfPrototypeBuilder
         // Leaves outdoor River_Water_Surface 100% UNTOUCHED and unifies cave water onto the exact same ShoreLine system!
         CaveAtmosphereBuilder.BuildCaveAtmosphere(mapInstance);
 
+        // Build expanded North-East Grand Entrance Gate, Asphalt Parking Lot, 13 Stylized Parked Cars & Interactive Büfe Café!
+        EntranceParkingBuilder.BuildEntranceAndParking(mapInstance);
+
         // Ensure Player (Default layer 0) does NOT physically collide with Water layer (4),
         // while FPSController raycasts against waterSurfaceCollider for smooth buoyancy!
         Physics.IgnoreLayerCollision(0, 4, true);
@@ -636,6 +649,7 @@ public static class GolfPrototypeBuilder
         // ------------------------------------------------------------------
         // 6. Save Scene, Register Build Settings & Frame Scene View
         // ------------------------------------------------------------------
+        CaveEntranceSymmetryBuilder.Apply(mapInstance);
         EditorSceneManager.SaveScene(scene, SceneOutputPath);
         EditorBuildSettings.scenes = new[] { new EditorBuildSettingsScene(SceneOutputPath, true) };
 
@@ -1199,12 +1213,14 @@ public static class GolfPrototypeBuilder
             }
 
             // Prefer GolfPlayer_BodyMesh for outfit tinting (HeadMesh is kept separate for True-FPS ShadowsOnly!)
+            // Also enable updateWhenOffscreen on every SkinnedMeshRenderer so HeadMesh can NEVER be frustum-culled in TPS!
             foreach (var smr in visualRoot.GetComponentsInChildren<SkinnedMeshRenderer>(true))
             {
-                if (smr.name.IndexOf("Body", System.StringComparison.OrdinalIgnoreCase) >= 0)
+                smr.updateWhenOffscreen = true;
+                smr.shadowCastingMode = ShadowCastingMode.On;
+                if (bodyRenderer == null && smr.name.IndexOf("Body", System.StringComparison.OrdinalIgnoreCase) >= 0)
                 {
                     bodyRenderer = smr;
-                    break;
                 }
             }
             if (bodyRenderer == null) bodyRenderer = visualRoot.GetComponentInChildren<SkinnedMeshRenderer>();
@@ -2947,6 +2963,31 @@ public static class GolfPrototypeBuilder
 
         EditorUtility.SetDirty(mat);
         AssetDatabase.SaveAssets();
+        return mat;
+    }
+
+    private static Material GetOrCreateCaveEntranceVertexColorMat(string matName, float smoothness)
+    {
+        EnsureFolder("Assets", "Materials");
+        string matPath = $"Assets/Materials/{matName}.mat";
+        Shader s = Shader.Find("Custom/URP_VertexColorLit");
+        if (s == null) s = Shader.Find("Universal Render Pipeline/Lit");
+
+        var mat = AssetDatabase.LoadAssetAtPath<Material>(matPath);
+        if (mat == null)
+        {
+            mat = new Material(s) { name = matName };
+            AssetDatabase.CreateAsset(mat, matPath);
+        }
+        else if (mat.shader != s)
+        {
+            mat.shader = s;
+        }
+        if (mat.HasProperty("_BaseMap")) mat.SetTexture("_BaseMap", null);
+        if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", Color.white);
+        if (mat.HasProperty("_Smoothness")) mat.SetFloat("_Smoothness", smoothness);
+        mat.enableInstancing = true;
+        EditorUtility.SetDirty(mat);
         return mat;
     }
 

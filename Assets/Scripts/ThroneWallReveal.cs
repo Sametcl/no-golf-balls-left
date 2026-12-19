@@ -159,8 +159,8 @@ namespace GolfPrototype
             }
 
 #if UNITY_EDITOR || DEVELOPMENT_BUILD
-            // Editor / Dev Build test shortcut (F6) so you can immediately preview the rotating throne reveal!
-            if (!IsRevealed && !IsRevealing && Keyboard.current != null && Keyboard.current.f6Key.wasPressedThisFrame)
+            // F6 is reserved for spawning the practice partner.
+            if (!IsRevealed && !IsRevealing && Keyboard.current != null && Keyboard.current.f7Key.wasPressedThisFrame)
             {
                 RevealThrone();
             }

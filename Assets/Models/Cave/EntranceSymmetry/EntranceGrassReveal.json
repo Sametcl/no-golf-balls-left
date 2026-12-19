@@ -1,0 +1,11 @@
+{
+    "signature": "e97355fce82621d64d4524ce359135b0|Ground_Fairway_Rough_Greens|1\t0\t0\t0\n0\t1\t0\t0\n0\t0\t1\t0\n0\t0\t0\t1\n|entrance-grass-grade-v6",
+    "sourceGuid": "3f45f1c5ce79ec2458bfdac9d1023dbe",
+    "sourcePath": "Assets/Models/GolfEnvironment_Custom.fbx",
+    "sourceName": "Ground_Fairway_Rough_Greens",
+    "sourceId": 3774891477044220291,
+    "originalVertices": 96929,
+    "outputVertices": 104220,
+    "loweredVertices": 6897,
+    "maximumLowering": 6.495003700256348
+}

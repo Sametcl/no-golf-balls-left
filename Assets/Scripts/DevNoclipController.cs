@@ -147,7 +147,7 @@ namespace GolfPrototype
             {
                 if (fps != null && fps.characterVisual != null)
                 {
-                    fps.characterVisual.SetActive(savedVisualActive);
+                    fps.characterVisual.SetActive(true);
                 }
 
                 if (camT != null)
@@ -161,6 +161,8 @@ namespace GolfPrototype
                     fps.enabled = true;
                     // Cleanly snap CharacterController & reset swim/fall velocities right at current noclip position!
                     fps.TeleportToSafePosition(transform.position, Quaternion.Euler(0f, yaw, 0f));
+                    // Re-sync Animator, head visibility, and TPS/FPS camera cleanly after re-activating PlayerVisual!
+                    fps.EnsureVisualsAndHeadSynced();
                 }
                 else if (cc != null)
                 {

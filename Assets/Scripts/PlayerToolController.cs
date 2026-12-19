@@ -247,7 +247,7 @@ namespace GolfPrototype
 
             if (activeToolObj != null)
             {
-                bool shouldShow = !fpsController.IsDriving && desiredTool != ToolId.None;
+                bool shouldShow = !fpsController.IsDriving && !fpsController.HandsBusy && desiredTool != ToolId.None;
                 activeToolObj.SetActive(shouldShow);
             }
 
@@ -420,7 +420,7 @@ namespace GolfPrototype
 
             // Keep FPS/TPS attachment & driving visibility strictly in sync!
             bool desiredFps = !fpsController.isThirdPerson;
-            bool shouldShow = !fpsController.IsDriving && wallet.ActiveTool != ToolId.None;
+            bool shouldShow = !fpsController.IsDriving && !fpsController.HandsBusy && !PlayerEmoteController.IsAnyEmoting && wallet.ActiveTool != ToolId.None;
 
             if (wallet.ActiveTool != currentBuiltTool || desiredFps != currentBuiltInFps)
             {
@@ -436,7 +436,7 @@ namespace GolfPrototype
                 if (beltPouchInstance.activeSelf != showPouch) beltPouchInstance.SetActive(showPouch);
             }
 
-            if (fpsController.IsDriving || fpsController.IsUiOpen)
+            if (fpsController.IsDriving || fpsController.IsUiOpen || fpsController.HandsBusy || PlayerEmoteController.IsAnyWheelOpen)
             {
                 if (IsTargetingBall)
                 {
@@ -461,7 +461,7 @@ namespace GolfPrototype
                 if (kb.digit1Key.wasPressedThisFrame) wallet.SelectSlot(0);
                 else if (kb.digit2Key.wasPressedThisFrame) wallet.SelectSlot(1);
                 else if (kb.digit3Key.wasPressedThisFrame) wallet.SelectSlot(2);
-                else if (kb.xKey.wasPressedThisFrame) wallet.HolsterTool();
+                else if (kb.zKey.wasPressedThisFrame) wallet.HolsterTool();
             }
 
             if (mouse != null && Cursor.lockState == CursorLockMode.Locked && !fpsController.IsInspecting)

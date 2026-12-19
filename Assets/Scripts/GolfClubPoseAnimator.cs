@@ -327,7 +327,7 @@ namespace GolfPrototype
 
         private void LateUpdate()
         {
-            if (!ready || fps == null) return;
+            if (!ready || fps == null || !fps.enabled || DevNoclipController.IsNoclipActive) return;
             if (fps.IsDriving)
             {
                 CancelSwing();
@@ -365,6 +365,27 @@ namespace GolfPrototype
         public void Evaluate(float dt, FrameState s)
         {
             if (!ready) return;
+            if (fps != null && fps.HandsBusy)
+            {
+                CancelSwing();
+                weight = equip = act = actHold = 0f;
+                hasLast = hasFrom = armL.Settled = armR.Settled = false;
+                PlantFeet(dt, s, false);
+                var friend = fps.Friend;
+                Vector3 centre = friend.PositionInArms();
+                SupportFriend(armL, centre, friend);
+                SupportFriend(armR, centre, friend);
+                return;
+            }
+
+            if (PlayerEmoteController.IsAnyEmoting)
+            {
+                CancelSwing();
+                weight = equip = act = actHold = 0f;
+                hasLast = hasFrom = armL.Settled = armR.Settled = false;
+                PlantFeet(dt, s, false);
+                return;
+            }
 
             // Üçüncü şahısta yüzerken kollar yüzme animasyonunda kalır; FPS'te alet elde görünmeye devam eder
             bool active = club != null && (!s.InWater || !s.ThirdPerson);
@@ -1184,6 +1205,29 @@ namespace GolfPrototype
             return len > max ? -d / len * (len - max) : len < min ? d / Mathf.Max(len, 0.001f) * (min - len) : Vector3.zero;
         }
 
+        private void SupportFriend(Arm arm, Vector3 centre, FriendCarryController friend)
+        {
+            float w = friend.ArmWeight;
+            float side = arm.Left ? -1f : 1f;
+            Vector3 outward = transform.right * side;
+            Vector3 forward = transform.forward;
+            // Grip both sides of the upright golfer just below the shoulders.
+            Vector3 wrist = centre + outward * 0.166f - forward * 0.105f
+                + (forward * 0.16f + Vector3.up * 0.18f) * friend.Push;
+            if (!fps.isThirdPerson)
+            {
+                Vector3 shoulder = arm.Upper.position;
+                Vector3 reach = wrist - shoulder;
+                float length = Vector3.Distance(shoulder, arm.Lower.position) + Vector3.Distance(arm.Lower.position, arm.Hand.position);
+                MoveShoulder(arm, shoulder + reach - Vector3.ClampMagnitude(reach, length * 0.94f), w);
+            }
+            Vector3 pole = arm.Upper.position + outward * 0.36f - Vector3.up * 0.6f;
+            SolveTwoBone(arm.Upper, arm.Lower, arm.Hand, wrist, pole, w);
+            // Hand local +Y follows the fingers, +X (left) / -X (right) faces out of the palm.
+            Quaternion palm = Quaternion.LookRotation(-Vector3.up, forward - outward * 0.28f);
+            arm.Hand.rotation = Quaternion.Slerp(arm.Hand.rotation, palm, w);
+        }
+
         private void SolveArm(Arm arm, Pose p, float w, float sc, float dt)
         {
             if (w <= 0.001f) { arm.Settled = false; return; }
@@ -1258,7 +1302,7 @@ namespace GolfPrototype
             return a + (dir * cos + Quaternion.AngleAxis(swivel, dir) * bend * Mathf.Sqrt(Mathf.Max(0f, 1f - cos * cos))) * l1;
         }
 
-        private static void SolveTwoBone(Transform upper, Transform lower, Transform end, Vector3 target, Vector3 pole, float w)
+        internal static void SolveTwoBone(Transform upper, Transform lower, Transform end, Vector3 target, Vector3 pole, float w)
         {
             Vector3 a = upper.position;
             float l1 = Vector3.Distance(a, lower.position), l2 = Vector3.Distance(lower.position, end.position);

@@ -123,7 +123,7 @@ namespace GolfPrototype
 
         // Middle-right Floating Context-Sensitive Controls Guide (Walk / Swim / Cart, NO background box, toggled with [H]!)
         private enum ControlGuideMode { None = -1, Walk = 0, Swim = 1, Cart = 2 }
-        private const int MaxControlGuideRows = 8;
+        private const int MaxControlGuideRows = 10;
 
         private struct ControlRowUI
         {
@@ -173,6 +173,15 @@ namespace GolfPrototype
         {
             fpsController = FindFirstObjectByType<FPSController>();
             BuildHUD();
+
+            if (WorldPingSystem.Instance == null && FindFirstObjectByType<WorldPingSystem>() == null)
+            {
+                gameObject.AddComponent<WorldPingSystem>();
+            }
+            if (PlayerEmoteController.Instance == null && FindFirstObjectByType<PlayerEmoteController>() == null)
+            {
+                gameObject.AddComponent<PlayerEmoteController>();
+            }
 
             if (PlayerWallet.Instance != null)
             {
@@ -320,7 +329,7 @@ namespace GolfPrototype
             // Hide crosshair & ball pickup prompt whenever any modal is open
             if (crosshairRoot != null)
             {
-                bool showCrosshair = !shopOpen && !IsQuestsOpen && !(fpsController != null && fpsController.IsInspecting);
+                bool showCrosshair = !shopOpen && !IsQuestsOpen && !(fpsController != null && fpsController.IsInspecting) && !PlayerEmoteController.IsAnyWheelOpen;
                 if (crosshairRoot.activeSelf != showCrosshair) crosshairRoot.SetActive(showCrosshair);
                 if (!showCrosshair && ballPromptRoot != null && ballPromptRoot.activeSelf)
                 {
@@ -1183,7 +1192,7 @@ namespace GolfPrototype
             controlsGuideRt.anchoredPosition = new Vector2(-24f, 14f);
             controlsGuideRt.sizeDelta = new Vector2(280f, 340f);
 
-            const float rowStep = 46f;
+            const float rowStep = 42f;
             Color goldKeyCol = new Color(0.97f, 0.84f, 0.27f, 1f);
 
             for (int i = 0; i < MaxControlGuideRows; i++)
@@ -1285,12 +1294,13 @@ namespace GolfPrototype
             {
                 entries = new (string, string)[]
                 {
-                    ("W / S",  "Gaz / Geri"),
-                    ("A / D",  "Direksiyon"),
-                    ("Shift",  "Sport Modu"),
-                    ("Space",  "El Freni"),
-                    ("V",      "Kamera"),
-                    ("F",      "Araçtan İn"),
+                    ("W / S",    "Gaz / Geri"),
+                    ("A / D",    "Direksiyon"),
+                    ("Shift",    "Sport Modu"),
+                    ("Space",    "El Freni"),
+                    ("Orta Tık", "İşaretle"),
+                    ("V",        "Kamera"),
+                    ("F",        "Araçtan İn"),
                 };
             }
             else if (mode == ControlGuideMode.Swim)
@@ -1302,6 +1312,7 @@ namespace GolfPrototype
                     ("Space",    "Yukarı Çık"),
                     ("Ctrl / C", "Suya Dal"),
                     ("E",        "Topla"),
+                    ("Orta Tık", "İşaretle"),
                     ("V",        "Kamera"),
                 };
             }
@@ -1309,14 +1320,16 @@ namespace GolfPrototype
             {
                 entries = new (string, string)[]
                 {
-                    ("WASD",    "Hareket"),
-                    ("Shift",   "Koş"),
-                    ("Space",   "Zıpla"),
-                    ("E",       "Top Topla"),
-                    ("F",       "Etkileşim"),
-                    ("Sol Tık", "Vuruş"),
-                    ("1-3 / X", "Alet / Boş El"),
-                    ("V",       "Kamera"),
+                    ("WASD",     "Hareket"),
+                    ("Shift",    "Koş"),
+                    ("Space",    "Zıpla"),
+                    ("E",        "Top Topla"),
+                    ("F",        "Etkileşim"),
+                    ("Sol Tık",  "Vuruş"),
+                    ("Orta Tık", "İşaretle"),
+                    ("X",        "Emote"),
+                    ("1-3 / Z",  "Alet / Boş El"),
+                    ("V",        "Kamera"),
                 };
             }
 
@@ -1335,7 +1348,7 @@ namespace GolfPrototype
 
         private void RefreshControlsGuideLayout()
         {
-            const float rowStep = 46f;
+            const float rowStep = 42f;
             for (int i = 0; i < MaxControlGuideRows; i++)
             {
                 bool active = i < lastControlRowCount;

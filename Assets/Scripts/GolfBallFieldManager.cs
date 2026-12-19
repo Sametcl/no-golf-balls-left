@@ -634,7 +634,15 @@ namespace GolfPrototype
                    name.IndexOf("cave", System.StringComparison.OrdinalIgnoreCase) >= 0 ||
                    name.IndexOf("bridge", System.StringComparison.OrdinalIgnoreCase) >= 0 ||
                    name.IndexOf("smoothcol", System.StringComparison.OrdinalIgnoreCase) >= 0 ||
-                   name.IndexOf("golfstore", System.StringComparison.OrdinalIgnoreCase) >= 0;
+                   name.IndexOf("golfstore", System.StringComparison.OrdinalIgnoreCase) >= 0 ||
+                   name.IndexOf("parking", System.StringComparison.OrdinalIgnoreCase) >= 0 ||
+                   name.IndexOf("parkedcar", System.StringComparison.OrdinalIgnoreCase) >= 0 ||
+                   name.IndexOf("caravan", System.StringComparison.OrdinalIgnoreCase) >= 0 ||
+                   name.IndexOf("gate", System.StringComparison.OrdinalIgnoreCase) >= 0 ||
+                   name.IndexOf("cafe", System.StringComparison.OrdinalIgnoreCase) >= 0 ||
+                   name.IndexOf("picnic", System.StringComparison.OrdinalIgnoreCase) >= 0 ||
+                   name.IndexOf("chalkboard", System.StringComparison.OrdinalIgnoreCase) >= 0 ||
+                   name.IndexOf("streetlamp", System.StringComparison.OrdinalIgnoreCase) >= 0;
         }
 
         private static bool PointInPolygonXZ(float px, float pz, Vector2[] poly)

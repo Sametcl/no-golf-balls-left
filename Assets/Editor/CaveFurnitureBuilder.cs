@@ -43,6 +43,7 @@ public static class CaveFurnitureBuilder
     }
     static GameObject Prefab(string name,Material[] materials,int kind)
     {
+        if(kind==0&&CaveLanternWearBuilder.Available)return CaveLanternWearBuilder.UpdatePrefab();
         string path=$"{Models}/{name}.fbx";var importer=(ModelImporter)AssetImporter.GetAtPath(path);
         if(!importer.bakeAxisConversion||importer.importAnimation||importer.materialImportMode!=ModelImporterMaterialImportMode.None)
         {importer.bakeAxisConversion=true;importer.importAnimation=false;importer.materialImportMode=ModelImporterMaterialImportMode.None;importer.SaveAndReimport();}
